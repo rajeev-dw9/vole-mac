@@ -1,0 +1,174 @@
+{
+  "deletions": [
+    {
+      "mode": "permanent",
+      "path": "/Users/me/Library/Caches/com.example.editor",
+      "size_kb": 1203200,
+      "status": "ok",
+      "timestamp": "2026-12-19T10:16:40+0000"
+    },
+    {
+      "mode": "trash",
+      "path": "/Applications/Slack.app",
+      "size_kb": 486621,
+      "status": "ok",
+      "timestamp": "2026-12-18T18:30:20+0000"
+    },
+    {
+      "mode": "trash",
+      "path": "/Users/me/Library/Application Support/Slack",
+      "size_kb": null,
+      "status": "privacy-denied",
+      "timestamp": "2026-12-18T18:30:19+0000"
+    }
+  ],
+  "limit": 100,
+  "logs": {
+    "deletions": "/Users/me/Library/Logs/vole/deletions.log",
+    "operations": "/Users/me/Library/Logs/vole/operations.log"
+  },
+  "operations": [
+    {
+      "action": "REMOVED",
+      "command": "clean",
+      "detail": "1.23GB",
+      "path": "/Users/me/Library/Caches/com.example.editor",
+      "run_id": "20261219T101500-4411",
+      "timestamp": "2026-12-19 10:16:40"
+    },
+    {
+      "action": "REMOVED",
+      "command": "clean",
+      "detail": "owner command: 411.6MB",
+      "path": "brew cleanup",
+      "run_id": "20261219T101500-4411",
+      "timestamp": "2026-12-19 10:16:12"
+    },
+    {
+      "action": "REMOVED",
+      "command": "clean",
+      "detail": "4.12GB",
+      "path": "/Users/me/Library/Developer/Xcode/DerivedData/Shop-dkgqzvylwqbmbhfkqkxgzcdvtnwe",
+      "run_id": "20261219T101500-4411",
+      "timestamp": "2026-12-19 10:15:58"
+    },
+    {
+      "action": "FAILED",
+      "command": "clean",
+      "detail": "permission denied",
+      "path": "/Users/me/Library/Caches/com.apple.Music",
+      "run_id": "20261219T101500-4411",
+      "timestamp": "2026-12-19 10:15:31"
+    },
+    {
+      "action": "TRASHED",
+      "command": "uninstall",
+      "detail": "486621KB",
+      "path": "/Applications/Slack.app",
+      "run_id": "20261218T183000-2201",
+      "timestamp": "2026-12-18 18:30:20"
+    },
+    {
+      "action": "REBUILT",
+      "command": "optimize",
+      "detail": "task outcome",
+      "path": "cache_refresh",
+      "run_id": "",
+      "timestamp": "2026-12-15 09:03:40"
+    },
+    {
+      "action": "REBUILT",
+      "command": "optimize",
+      "detail": "task outcome",
+      "path": "quarantine_cleanup",
+      "run_id": "",
+      "timestamp": "2026-12-15 09:03:40"
+    },
+    {
+      "action": "TASK_FAILED",
+      "command": "optimize",
+      "detail": "task outcome",
+      "path": "sqlite_vacuum",
+      "run_id": "",
+      "timestamp": "2026-12-15 09:03:40"
+    }
+  ],
+  "sessions": [
+    {
+      "actions": {
+        "failed": 1,
+        "other": 0,
+        "rebuilt": 0,
+        "removed": 38,
+        "skipped": 3,
+        "trashed": 0
+      },
+      "attribution": "run",
+      "command": "clean",
+      "ended_at": "2026-12-19 10:16:42",
+      "failed_tasks": 0,
+      "items": 309,
+      "operation_count": 41,
+      "run_id": "20261219T101500-4411",
+      "size": "7.90GB",
+      "started_at": "2026-12-19 10:15:00"
+    },
+    {
+      "actions": {
+        "failed": 0,
+        "other": 0,
+        "rebuilt": 0,
+        "removed": 0,
+        "skipped": 0,
+        "trashed": 14
+      },
+      "attribution": "run",
+      "command": "uninstall",
+      "ended_at": "2026-12-18 18:30:21",
+      "failed_tasks": 0,
+      "items": 1,
+      "operation_count": 14,
+      "run_id": "20261218T183000-2201",
+      "size": "498.3MB",
+      "started_at": "2026-12-18 18:30:00"
+    },
+    {
+      "actions": {
+        "failed": 0,
+        "other": 0,
+        "rebuilt": 12,
+        "removed": 0,
+        "skipped": 0,
+        "trashed": 0
+      },
+      "attribution": "command",
+      "command": "optimize",
+      "ended_at": "2026-12-15 09:03:40",
+      "failed_tasks": 1,
+      "items": 12,
+      "operation_count": 13,
+      "run_id": "",
+      "size": "0B",
+      "started_at": "2026-12-15 09:02:11"
+    },
+    {
+      "actions": {
+        "failed": 0,
+        "other": 0,
+        "rebuilt": 0,
+        "removed": 0,
+        "skipped": 0,
+        "trashed": 0
+      },
+      "attribution": "run",
+      "command": "purge",
+      "ended_at": "",
+      "failed_tasks": 0,
+      "items": 0,
+      "operation_count": 0,
+      "run_id": "20261210T200100-9930",
+      "size": "0B",
+      "started_at": "2026-12-10 20:01:00"
+    }
+  ]
+}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func TestFormatRate(t *testing.T) {
@@ -2021,5 +2022,17 @@ func TestBatteryCardUnknownCapacityKeepsSystemCondition(t *testing.T) {
 	rendered := strings.Join(card.lines, "\n")
 	if !strings.Contains(rendered, "Service Recommended") || !strings.Contains(rendered, "100 cycles") || strings.Contains(rendered, "Healthy") {
 		t.Fatalf("independent system condition or cycles lost: %q", rendered)
+	}
+}
+
+func TestBatteryCardTreatsEveryMainsStateAsPowered(t *testing.T) {
+	for status, want := range map[string]string{
+		"AC attached":      "AC attached 96W",
+		"finishing charge": "Finishing charge 96W",
+	} {
+		card := renderBatteryCard([]BatteryStatus{{Percent: 15, Status: status}}, ThermalStatus{AdapterPower: 96}, true)
+		if text := ansi.Strip(strings.Join(card.lines, "\n")); !strings.Contains(text, want) {
+			t.Errorf("%q: card lacks %q:\n%s", status, want, text)
+		}
 	}
 }

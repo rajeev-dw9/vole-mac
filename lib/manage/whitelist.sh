@@ -227,9 +227,20 @@ patterns_equivalent() {
     return 1
 }
 
+# Is $1 the pattern of a row in the cache menu? $2 is get_all_cache_items' output.
+whitelist_menu_has_pattern() {
+    local row
+    while IFS='|' read -r _ row _; do
+        patterns_equivalent "$1" "${row/\$HOME/$HOME}" && return 0
+    done <<< "$2"
+    return 1
+}
+
 load_whitelist() {
     local mode="${1:-clean}"
     local -a patterns=()
+    # The whole line behind each pattern that lost its " # ..." text, by index.
+    local -a commented_lines=()
     local config_file
     local legacy_file=""
 
@@ -269,6 +280,11 @@ load_whitelist() {
                 fi
                 continue
             fi
+            # As load_mole_whitelist reads it, so a commented row shows checked.
+            local whole_line="$line"
+            if mole_strip_entry_comment line "$line"; then
+                commented_lines[${#patterns[@]}]="$whole_line"
+            fi
             patterns+=("$line")
         done < "$config_file"
     else
@@ -288,8 +304,10 @@ load_whitelist() {
     fi
 
     if [[ ${#patterns[@]} -gt 0 ]]; then
-        local -a unique_patterns=()
+        local -a unique_patterns=() uncommented_paths=()
+        local pattern_index=-1 saved_line menu_items=""
         for pattern in "${patterns[@]}"; do
+            pattern_index=$((pattern_index + 1))
             # Preserve custom diagnostic path patterns; only explicit retired
             # task IDs are migrated away.
             if [[ "$mode" == "optimize" ]] && optimize_whitelist_pattern_is_retired "$pattern"; then
@@ -314,6 +332,19 @@ load_whitelist() {
             if [[ "$mode" == "clean" ]] && patterns_equivalent "$pattern" "$HOME/Library/Caches/ms-playwright*"; then
                 pattern="$HOME/Library/Caches/ms-playwright"
             fi
+            # A folder may really be called "proj #2" and only be missing for
+            # now, on a disk that is not connected. Saving must not cut such a
+            # line, so a path that is no menu row keeps the text the user wrote.
+            saved_line="${commented_lines[pattern_index]:-}"
+            if [[ -n "$saved_line" && "$pattern" == */* ]]; then
+                if [[ "$mode" == "clean" && -z "$menu_items" ]]; then
+                    menu_items=$(get_all_cache_items)
+                fi
+                if [[ "$mode" != "clean" ]] || ! whitelist_menu_has_pattern "$pattern" "$menu_items"; then
+                    uncommented_paths+=("$pattern")
+                    pattern="$saved_line"
+                fi
+            fi
             local duplicate="false"
             if [[ ${#unique_patterns[@]} -gt 0 ]]; then
                 for existing in "${unique_patterns[@]}"; do
@@ -331,7 +362,7 @@ load_whitelist() {
             # is_path_whitelisted compares expanded paths, as the clean loader
             # in lib/core/base.sh provides; CURRENT_ keeps the saved spelling.
             WHITELIST_PATTERNS=()
-            for pattern in "${unique_patterns[@]}"; do
+            for pattern in "${unique_patterns[@]}" "${uncommented_paths[@]+"${uncommented_paths[@]}"}"; do
                 WHITELIST_PATTERNS+=("${pattern/#\~/$HOME}")
             done
         else
@@ -358,6 +389,16 @@ load_whitelist() {
         migrate_pre_split_ds_store_whitelist "$format_version"
         ensure_safety_whitelist_patterns
     fi
+}
+
+# Optimize honours two lists: the paths the user protects, which every deletion
+# must respect as clean and purge do, and the tasks the user switched off.
+# load_whitelist replaces WHITELIST_PATTERNS, so the first list is put back.
+load_optimize_whitelists() {
+    load_mole_whitelist || return 1
+    local -a protected_paths=("${WHITELIST_PATTERNS[@]+"${WHITELIST_PATTERNS[@]}"}")
+    load_whitelist "optimize" || return 1
+    [[ ${#protected_paths[@]} -eq 0 ]] || WHITELIST_PATTERNS+=("${protected_paths[@]}")
 }
 
 is_whitelisted() {
@@ -555,10 +596,19 @@ ${GRAY}Edit: ${display_config}, any path added there is protected too${NC}"
     local total_protected=$((${#selected_patterns[@]} + ${#custom_patterns[@]}))
     local -a summary_lines=()
     summary_lines+=("Whitelist Updated")
-    if [[ ${#custom_patterns[@]} -gt 0 ]]; then
+    if [[ "$mode" == "optimize" ]]; then
+        local task_label="tasks"
+        [[ ${#selected_patterns[@]} -ne 1 ]] || task_label="task"
+        summary_lines+=("${#selected_patterns[@]} optimize ${task_label} will be skipped")
+        if [[ ${#custom_patterns[@]} -gt 0 ]]; then
+            summary_lines+=("Custom patterns kept: ${#custom_patterns[@]}")
+        fi
+    elif [[ ${#custom_patterns[@]} -gt 0 ]]; then
         summary_lines+=("Protected ${#selected_patterns[@]} predefined + ${#custom_patterns[@]} custom patterns")
     else
-        summary_lines+=("Protected ${total_protected} caches")
+        local cache_label="caches"
+        [[ $total_protected -ne 1 ]] || cache_label="cache"
+        summary_lines+=("Protected ${total_protected} ${cache_label}")
     fi
     local display_config
     display_config=$(mole_tilde_path "$active_config_file")

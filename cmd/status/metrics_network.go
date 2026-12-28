@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -38,8 +39,9 @@ func collectIOCountersSafely() (stats []net.IOCountersStat, err error) {
 	return ioCountersFunc(true)
 }
 
-func (c *Collector) primeNetworkCounters(now time.Time) {
+func (c *Collector) primeNetworkCounters(clock func() time.Time) {
 	stats, err := collectIOCountersSafely()
+	now := clock()
 	if err != nil {
 		return
 	}
@@ -50,12 +52,14 @@ func (c *Collector) primeNetworkCounters(now time.Time) {
 }
 
 // Only full collection may spawn commands; fast frames reuse the latest route.
-func (c *Collector) collectNetworkFull(now time.Time) []NetworkStatus {
+func (c *Collector) collectNetworkFull(clock func() time.Time) []NetworkStatus {
 	c.defaultNetInterface = defaultRouteInterface()
-	return c.collectNetwork(now)
+	return c.collectNetwork(clock)
 }
 
-func (c *Collector) collectNetwork(now time.Time) []NetworkStatus {
+// collectNetwork reads clock right after the counters, for the same reason as
+// collectDiskIO.
+func (c *Collector) collectNetwork(clock func() time.Time) []NetworkStatus {
 	if c.prevNet == nil {
 		c.prevNet = make(map[string]networkSample)
 	}
@@ -67,6 +71,7 @@ func (c *Collector) collectNetwork(now time.Time) []NetworkStatus {
 	}
 
 	stats, err := collectIOCountersSafely()
+	now := clock()
 	if err != nil {
 		// Some restricted environments can break netstat-backed collectors.
 		// Degrade gracefully to keep status output available.
@@ -271,14 +276,31 @@ func collectProxyFromEnv(getenv func(string) string) ProxyStatus {
 			proxyType = "SOCKS"
 		}
 
-		host := parseProxyHost(val)
-		if host == "" {
-			host = val
-		}
-		return ProxyStatus{Enabled: true, Type: proxyType, Host: host}
+		return ProxyStatus{Enabled: true, Type: proxyType, Host: proxyHostFromEnv(val)}
 	}
 
 	return ProxyStatus{Enabled: false}
+}
+
+var proxyHostPortRe = regexp.MustCompile(`^(\[[0-9A-Fa-f:.]+\]|[\p{L}\p{N}._-]+)(:[0-9]+)?$`)
+
+// proxyHostFromEnv returns host or host:port and never any part of a user name
+// or password: the value ends up in the status JSON, which people paste into
+// bug reports. A URL parser is not enough. It rejects a password with a raw %,
+// and one with a raw / ends the host early, inside the credentials. The @ step
+// comes first because the password may itself hold /, ? or #.
+func proxyHostFromEnv(val string) string {
+	host := val[strings.LastIndex(val, "@")+1:]
+	if _, rest, found := strings.Cut(host, "://"); found {
+		host = rest
+	}
+	if end := strings.IndexAny(host, "/?#"); end >= 0 {
+		host = host[:end]
+	}
+	if !proxyHostPortRe.MatchString(host) {
+		return "System Proxy"
+	}
+	return host
 }
 
 func collectProxyFromScutilOutput(out string) ProxyStatus {
@@ -363,11 +385,23 @@ func scutilProxyEnabled(out, key string) bool {
 	return scutilProxyValue(out, key) == "1"
 }
 
+// scutilProxyValue reads a key of the outer dictionary only. __SCOPED__ nests
+// one dictionary per interface with the same keys, and a proxy set for a dock's
+// Ethernet port is not the system proxy.
 func scutilProxyValue(out, key string) string {
 	prefix := key + " :"
+	depth := 0
 	for line := range strings.Lines(out) {
 		line = strings.TrimSpace(line)
-		if after, ok := strings.CutPrefix(line, prefix); ok {
+		switch {
+		case strings.HasSuffix(line, "{"):
+			depth++
+			continue
+		case line == "}":
+			depth--
+			continue
+		}
+		if after, ok := strings.CutPrefix(line, prefix); ok && depth == 1 {
 			return strings.TrimSpace(after)
 		}
 	}

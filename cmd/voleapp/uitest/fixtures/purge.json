@@ -1,0 +1,58 @@
+{
+  "free_bytes": 5660000000,
+  "items": 5,
+  "other": [],
+  "row_bytes": 5660700000,
+  "rows": [
+    {
+      "bytes": 412600000,
+      "kind": "item",
+      "path": "~/www/shop/node_modules",
+      "size": "412.6MB"
+    },
+    {
+      "bytes": 88100000,
+      "kind": "item",
+      "path": "~/www/shop/.next",
+      "size": "88.1MB"
+    },
+    {
+      "bytes": 1820000000,
+      "kind": "item",
+      "path": "~/dev/api/target",
+      "size": "1.82GB"
+    },
+    {
+      "bytes": 240000000,
+      "kind": "item",
+      "path": "~/dev/tools/.venv",
+      "size": "240.0MB"
+    },
+    {
+      "bytes": 3100000000,
+      "kind": "item",
+      "path": "~/Projects/ios-app/DerivedData",
+      "size": "3.10GB"
+    },
+    {
+      "kind": "skipped",
+      "path": "~/www/busy/dist",
+      "reason": "in use; stop what has it open, then run purge again"
+    },
+    {
+      "kind": "skipped",
+      "path": "~/www/test-project/node_modules",
+      "reason": "could not measure it"
+    }
+  ],
+  "skipped_roots": [],
+  "summary": {
+    "heading": "Dry run incomplete - no changes made",
+    "lines": [
+      "Would free approximately: 5.66GB | Items: 5 | Free: 182.40GB",
+      "Some artifacts were skipped or could not be processed."
+    ]
+  },
+  "unmeasured": 0,
+  "would_free": "5.66GB"
+}

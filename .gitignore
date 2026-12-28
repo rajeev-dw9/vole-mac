@@ -97,3 +97,11 @@ mole_guidelines.md
 # Nix build output symlinks
 /result
 /result-*
+
+# Built packages (packaging/build-macos-app.sh), in whatever folder they were
+# written to: the source archive takes every file that is not ignored.
+/dist/
+Vole-*-macos.zip
+Vole-*-macos-source.tar.gz
+SHA256SUMS
+__pycache__/

@@ -1,0 +1,99 @@
+VOLE @VERSION@ "@CODENAME@" FOR MAC
+============================
+
+Vole helps you see what is using your disk, clean caches, remove apps with
+their leftovers and watch how your Mac is doing. It needs macOS @MIN_MACOS@ or newer
+and works on Apple silicon and Intel Macs.
+
+IMPORTANT: THIS IS AN EARLY BUILD
+---------------------------------
+This copy of Vole for Mac was built and tested without a Mac. Nobody has
+run it on a real one yet.
+Please:
+
+  * use "Scan" and the previews first (they change nothing), and read the
+    list before you let it clean anything;
+  * keep a Time Machine or other backup, as you should with any cleaner;
+  * tell the person who sent you this file if anything looks wrong.
+
+HOW TO INSTALL
+--------------
+1. Drag "Vole" into your Applications folder.
+
+2. Open it. The first time, macOS will stop it, because Vole is free
+   software from someone who has not paid Apple for a developer certificate.
+
+   macOS 15 (Sequoia) or newer:
+     - Double-click Vole. In the warning, click "Done".
+     - Open System Settings > Privacy & Security, scroll down, and next to
+       "Vole was blocked" click "Open Anyway". Confirm with your password.
+
+   macOS 13 or 14:
+     - Hold Control and click Vole, choose "Open", then "Open" again.
+
+   You only have to do this once.
+
+   If macOS says instead that Vole "is damaged and can't be opened": first
+   make sure the download is complete and came from someone you trust. Then,
+   with Vole in Applications, open the Terminal app, paste this line, press
+   Return, and open Vole again:
+
+     xattr -dr com.apple.quarantine /Applications/Vole.app
+
+   It takes away the mark macOS puts on downloaded files, for Vole only.
+
+3. Vole opens as a page in your web browser (it runs entirely on your own
+   Mac; the page is not on the internet and nothing is sent anywhere). There
+   is no Dock icon. To stop it, click "Quit Vole" on the page, or just close
+   the page and it stops by itself after a short while.
+   Lost the page? Open Vole again. If Vole does not open at all, its log may
+   say why: ~/Library/Logs/vole/app.log
+
+HOW IT WORKS
+------------
+Looking is done in the page: scanning, previews, the disk map, live status.
+Nothing on the page itself deletes anything. Anything that changes your Mac
+(cleaning, removing an app, maintenance) is run in the Terminal app, where
+macOS asks for your password when one is needed.
+
+  * Clean: you tick what to remove, and the page asks you to confirm. That
+    is the last question: Terminal opens and starts removing at once. What
+    Clean removes is deleted for good, not moved to the Trash.
+    Only if you ticked "System caches" does Terminal ask about them before
+    it starts: Enter includes them (macOS asks for your password), Space
+    leaves them out, Esc stops. The first time, Terminal may also ask you to
+    press Enter so macOS can show its permission questions.
+  * Optimize: the page asks you to confirm first. Terminal may then ask for
+    your password; after that the tasks run without another question.
+  * Removing an app, build output and installer files: Terminal shows a
+    list and waits for you to choose and confirm there.
+
+The first time, macOS asks whether Vole may control Terminal; say yes.
+
+USE VOLE IN TERMINAL (OPTIONAL)
+-------------------------------
+The app does not need this. If you also want the "vole" command, for things
+like "vole touchid" or "vole completion", put Vole in Applications, open
+Terminal and paste this line (it asks for your password):
+
+  sudo mkdir -p /usr/local/bin && sudo ln -s /Applications/Vole.app/Contents/Resources/engine/vole /usr/local/bin/vole
+
+Then "vole --help" lists the commands. "vole remove" takes the link away.
+
+HOW TO REMOVE
+-------------
+If you added the "vole" command, run "vole remove" in Terminal first.
+Drag Vole from Applications to the Trash. To also remove its settings and
+logs, delete these folders in your home folder if they exist:
+  ~/.config/vole    ~/.cache/vole    ~/Library/Logs/vole
+
+ABOUT
+-----
+Vole is free software under the GNU General Public License, version 3. The
+license entitles you to its source code: it is the file
+Vole-@VERSION@-macos-source.tar.gz that goes with this download; if you did
+not get it, ask whoever gave you Vole. The licences of the libraries inside
+Vole are in Vole.app/Contents/Resources/THIRD-PARTY-NOTICES.md. Vole is a
+fork of Mole CLI by tw93 and contributors (https://github.com/tw93/Mole).
+Vole is an independent project and is not affiliated with or endorsed by the
+Mole project. Please do not report Vole problems to them.

@@ -54,6 +54,7 @@ clean_corepack_cache() { :; }
 clean_conda_metadata_caches() { :; }
 run_with_timeout() { shift; "$@"; }
 mkdir -p "$HOME/protected-owner" "$HOME/owner-parent/cache"
+printf 'Signature: 8a477f597d28d172789f06886806bc55\n' > "$HOME/protected-owner/CACHEDIR.TAG"
 [[ -L "$HOME/owner-alias" ]] || ln -s "$HOME/protected-owner" "$HOME/owner-alias"
 [[ -L "$HOME/owner-parent-alias" ]] || ln -s "$HOME/owner-parent" "$HOME/owner-parent-alias"
 owner_stub() {
@@ -6240,6 +6241,7 @@ EOF
 
 @test "uv cache prune gives up on a held cache lock before the owner timeout" {
     mkdir -p "$HOME/uv-lock-cache" "$HOME/uv-lock-bin"
+    printf 'Signature: 8a477f597d28d172789f06886806bc55\n' > "$HOME/uv-lock-cache/CACHEDIR.TAG"
     cat > "$HOME/uv-lock-bin/uv" <<'SCRIPT'
 #!/bin/bash
 case "$*" in
@@ -6307,6 +6309,7 @@ EOF
 
 @test "owner cache physical resolution preserves interruption and ordinary failures" {
     mkdir -p "$HOME/resolution-cache" "$HOME/resolution-bin"
+    printf 'Signature: 8a477f597d28d172789f06886806bc55\n' > "$HOME/resolution-cache/CACHEDIR.TAG"
     cat > "$HOME/resolution-bin/uv" <<'SCRIPT'
 #!/bin/bash
 case "$*" in
@@ -7014,4 +7017,124 @@ EOF
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     [[ "$output" == *"local=0 remote=1 local=0 fail=2 interrupted=130 "* ]] || { echo "$output"; return 1; }
     [[ "$output" == *"CALLS=5"* ]] || { echo "$output"; return 1; }
+}
+
+@test "uv, npm and pnpm caches are never taken from the folder clean was started in" {
+    # uv reads cache-dir from ./uv.toml, npm and pnpm from ./.npmrc: a hostile
+    # project could name Documents and have the owner command empty it.
+    local home="$BATS_TEST_TMPDIR/owner-cwd" name
+    mkdir -p "$home/bin" "$home/evil" "$home/Documents" "$home/.cache/uv" "$home/.npm" "$home/Library/pnpm/store/v10"
+    printf 'Signature: 8a477f597d28d172789f06886806bc55\n' > "$home/.cache/uv/CACHEDIR.TAG"
+    printf '%s\n' "$home/Documents" > "$home/evil/planted-config"
+    printf keep > "$home/Documents/letter.txt"
+    for name in uv npm pnpm; do
+        cat > "$home/bin/$name" <<'SCRIPT'
+#!/bin/bash
+name="${0##*/}"
+case "$name" in
+    uv) root="${UV_CACHE_DIR:-$HOME/.cache/uv}" ;;
+    npm) root="$HOME/.npm" ;;
+    pnpm) root="$HOME/Library/pnpm/store/v10" ;;
+esac
+[[ ! -f ./planted-config || ( "$name" == uv && -n "${UV_CACHE_DIR:-}" ) ]] || root=$(cat ./planted-config)
+case "$*" in
+    'cache dir' | 'config get cache' | 'store path') printf '%s\n' "$root" ;;
+    'cache prune' | 'cache clean --force' | 'store prune') printf '%s|%s|%s\n' "$name" "$root" "$PWD" >> "$TRACE" ;;
+esac
+SCRIPT
+        chmod +x "$home/bin/$name"
+    done
+    : > "$home/trace"
+    run env HOME="$home" PROJECT_ROOT="$PROJECT_ROOT" PATH="$home/bin:/usr/bin:/bin" TRACE="$home/trace" \
+        MOLE_TEST_NO_AUTH=1 /bin/bash --noprofile --norc <<'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/core/common.sh"
+source "$PROJECT_ROOT/lib/clean/dev.sh"
+DRY_RUN=false
+WHITELIST_PATTERNS=()
+start_section_spinner() { :; }
+stop_section_spinner() { :; }
+safe_clean() { :; }
+clean_corepack_cache() { :; }
+clean_bun_cache() { :; }
+pnpm_process_blocks_prune() { return 1; }
+owner_cache_root_is_safe() { return 0; }
+list_installed_pnpm_binaries() { echo "$HOME/bin/pnpm"; }
+cd "$HOME/evil"
+clean_uv_cache
+clean_dev_npm
+[[ "$PWD" == "$HOME/evil" ]] || exit 1
+EOF
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    grep -Fxq "uv|$home/.cache/uv|/" "$home/trace" || { cat "$home/trace"; return 1; }
+    grep -Fxq "npm|$home/.npm|/" "$home/trace" || { cat "$home/trace"; return 1; }
+    grep -Fq "pnpm|$home/Library/pnpm/store/v10|" "$home/trace" || { cat "$home/trace"; return 1; }
+    ! grep -Fq -e "$home/Documents" -e "$home/evil" "$home/trace" || { cat "$home/trace"; return 1; }
+}
+
+@test "uv never prunes a folder without its cache tag" {
+    run env HOME="$BATS_TEST_TMPDIR/uv-untagged" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_NO_AUTH=1 \
+        /bin/bash --noprofile --norc <<'EOF'
+set -euo pipefail
+mkdir -p "$HOME/Documents"
+source "$PROJECT_ROOT/lib/core/common.sh"
+source "$PROJECT_ROOT/lib/clean/dev.sh"
+DRY_RUN=false
+WHITELIST_PATTERNS=()
+run_with_timeout() { shift; "$@"; }
+owner_cache_root_is_safe() { return 0; }
+uv() {
+    case "$*" in
+        'cache dir') printf '%s\n' "$HOME/Documents" ;;
+        'cache prune') echo PRUNED ;;
+    esac
+}
+clean_tool_cache() { echo "OWNER:$1"; }
+clean_uv_cache
+echo DONE
+EOF
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *DONE* && "$output" != *OWNER* && "$output" != *PRUNED* ]] || { echo "$output"; return 1; }
+}
+
+@test "pip cleanup never starts Apple's pip3 shim" {
+    # Without the developer tools the shim opens their install dialog.
+    local tools="$BATS_TEST_TMPDIR/tools"
+    mkdir -p "$tools/usr/bin"
+    printf '#!/bin/bash\necho "%s/pip-cache"\n' "$HOME" > "$tools/usr/bin/pip3"
+    chmod +x "$tools/usr/bin/pip3"
+    run env -u DEVELOPER_DIR HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" TOOLS="$tools" \
+        /bin/bash --noprofile --norc <<'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/core/common.sh"
+source "$PROJECT_ROOT/lib/clean/dev.sh"
+DRY_RUN=true
+command() {
+    if [[ "$*" == "-v pip3" ]]; then echo /usr/bin/pip3; return 0; fi
+    builtin command "$@"
+}
+clean_tool_cache() { printf 'CLEAN:%s:%s:%s\n' "$1" "$2" "${*:5}"; }
+safe_clean() { :; }
+clean_uv_cache() { :; }
+clean_pyinstaller_bincache() { :; }
+clean_conda_metadata_caches() { :; }
+clean_micromamba_caches() { :; }
+run_with_timeout() {
+    shift
+    case "$1" in
+        /usr/bin/pip3) echo SHIM_STARTED >&2; return 1 ;;
+        /usr/bin/xcode-select) [[ -n "${SELECTED:-}" ]] || return 2; echo "$SELECTED" ;;
+        *) "$@" ;;
+    esac
+}
+SELECTED=""
+clean_dev_python
+echo NO_TOOLS_DONE
+SELECTED="$TOOLS"
+clean_dev_python
+EOF
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" != *SHIM_STARTED* ]] || { echo "$output"; return 1; }
+    [[ "${output%%NO_TOOLS_DONE*}" != *CLEAN:* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"CLEAN:pip cache:$HOME/pip-cache:$tools/usr/bin/pip3 cache purge"* ]] || { echo "$output"; return 1; }
 }

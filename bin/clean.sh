@@ -40,6 +40,28 @@ fi
 PROTECT_FINDER_METADATA=false
 PROTECT_DS_STORE=false
 EXTERNAL_VOLUME_TARGET=""
+# The section headers a full run can print, exactly as start_section gets them.
+# --skip-section accepts these names and nothing else.
+readonly CLEAN_SECTION_NAMES=(
+    "System"
+    "User essentials"
+    "App caches"
+    "Browsers"
+    "Cloud & Office"
+    "Developer tools"
+    "Apps & utilities"
+    "Virtualization"
+    "Application Support"
+    "App leftovers"
+    "Apple Silicon updates"
+    "Device backups & firmware"
+    "Time Machine"
+    "Large files"
+    "Project artifacts"
+)
+CLEAN_SKIPPED_SECTIONS=()
+# --keep-trash: clean_trash (lib/clean/user.sh) leaves the Trash alone.
+CLEAN_KEEP_TRASH=false
 IS_M_SERIES=$([[ "$(uname -m)" == "arm64" ]] && echo "true" || echo "false")
 
 # Whitelist and preview belong to the invoking user even when the whole
@@ -139,6 +161,35 @@ if [[ ${#WHITELIST_PATTERNS[@]} -gt 0 ]]; then
     done
 fi
 
+# Record one --skip-section name. A name no section has must stop the run: a
+# typo that was ignored would clean the very section the user left out.
+skip_clean_section() {
+    local requested="$1" name
+    for name in "${CLEAN_SECTION_NAMES[@]}"; do
+        if [[ "$name" == "$requested" ]]; then
+            clean_section_enabled "$name" && CLEAN_SKIPPED_SECTIONS+=("$name")
+            return 0
+        fi
+    done
+    return 1
+}
+
+clean_section_list() {
+    local name list=""
+    for name in "${CLEAN_SECTION_NAMES[@]}"; do
+        list+="${list:+, }$name"
+    done
+    printf '%s' "$list"
+}
+
+clean_section_enabled() {
+    local skipped
+    for skipped in ${CLEAN_SKIPPED_SECTIONS[@]+"${CLEAN_SKIPPED_SECTIONS[@]}"}; do
+        [[ "$skipped" != "$1" ]] || return 1
+    done
+    return 0
+}
+
 # Section tracking and summary counters.
 total_items=0
 TRACK_SECTION=0
@@ -219,7 +270,7 @@ show_critical_disk_analyze_hint() {
     [[ $free_kb -lt $MOLE_DISK_CRITICAL_FREE_KB ]] || return 0
     local used_percent=$(((total_kb - free_kb) * 100 / total_kb))
     [[ $used_percent -ge $MOLE_DISK_CRITICAL_PERCENT ]] || return 0
-    printf '\n%s\n' "${YELLOW}${ICON_REVIEW}${NC} Disk still ${used_percent}% full, run ${GRAY}vole analyze${NC} to see the biggest folders"
+    printf '\n%s\n' "${YELLOW}${ICON_REVIEW}${NC} Disk still ${used_percent}% full, run ${GRAY}$(mole_cli_name) analyze${NC} to see the biggest folders"
 }
 
 # shellcheck disable=SC2329
@@ -293,6 +344,10 @@ record_dry_run_cleanup_target() {
             return 1
         fi
         if declare -F is_path_whitelisted > /dev/null 2>&1 && is_path_whitelisted "$path" 2> /dev/null; then
+            return 1
+        fi
+        # A cache folder linked into ~/Documents holds documents; the run keeps them.
+        if declare -F _mole_ancestor_link_refuses > /dev/null 2>&1 && _mole_ancestor_link_refuses "$path" 2> /dev/null; then
             return 1
         fi
         if declare -F holds_compiled_model_cache > /dev/null 2>&1 && holds_compiled_model_cache "$path" 2> /dev/null; then
@@ -379,6 +434,7 @@ emit_deduplicated_dry_run_ledger() {
             local $/ = "\0";
             my @records;
             my %seen;
+            my %area;
             my %measured;
             RECORD: while (defined(my $identity = <STDIN>)) {
                 chomp $identity;
@@ -389,13 +445,24 @@ emit_deduplicated_dry_run_ledger() {
                     chomp $field;
                     push @record, $field;
                 }
-                next if $seen{$identity}++;
+                # A path that a later area removes too is listed there again,
+                # counted once: that area may be the only one chosen.
+                if ($seen{$identity}++) {
+                    next if $area{"$identity\0$record[4]"}++;
+                    push @records, [@record, $record[5]];
+                    next;
+                }
+                $area{"$identity\0$record[4]"} = 1;
                 push @records, \@record;
                 my $path = $record[5];
                 $path =~ s{/+\z}{} if length($path) > 1;
                 $measured{$path} = 1 if $record[3] eq "true";
             }
             for my $record (@records) {
+                if (@$record > 6) {
+                    print join("\0", @$record), "\0";
+                    next;
+                }
                 my $ancestor = $record->[5];
                 $ancestor =~ s{/+\z}{} if length($ancestor) > 1;
                 my $covered_by = "";
@@ -418,8 +485,11 @@ emit_deduplicated_dry_run_ledger() {
     local -a record_size_knowns=()
     local -a record_sections=()
     local -a record_paths=()
+    local -a record_repeats=()
     local -a seen_identities=()
+    local -a seen_areas=()
     local -a measured_paths=()
+    local area_key="" repeated=""
     # One joined string lets each identity or ancestor lookup be a single
     # pattern match instead of a scan over every entry seen so far. A
     # separator byte inside an entry would make that match ambiguous, so the
@@ -438,13 +508,22 @@ emit_deduplicated_dry_run_ledger() {
         IFS= read -r -d '' path; do
         # The needle must be separator-free too: a value that happens to
         # contain the separator could match across two stored entries.
+        repeated=false
         if [[ "$seen_joined_usable" == "true" && "$identity" != *"$measured_separator"* ]]; then
             if [[ "$seen_joined" == *"$measured_separator$identity$measured_separator"* ]]; then
-                continue
+                repeated=true
             fi
         elif [[ ${#seen_identities[@]} -gt 0 ]] && mole_identity_in_list "$identity" "${seen_identities[@]}"; then
+            repeated=true
+        fi
+        # A path that a later area removes too is listed there again, counted
+        # once: that area may be the only one chosen.
+        area_key="$section"$'\n'"$identity"
+        if [[ "$repeated" == "true" ]] && mole_identity_in_list "$area_key" "${seen_areas[@]}"; then
             continue
         fi
+        seen_areas+=("$area_key")
+        record_repeats+=("$repeated")
         seen_identities+=("$identity")
         [[ "$identity" == *"$measured_separator"* ]] && seen_joined_usable=false
         seen_joined+="$measured_separator$identity$measured_separator"
@@ -461,6 +540,7 @@ emit_deduplicated_dry_run_ledger() {
             while [[ ${#trimmed_path} -gt 1 && "$trimmed_path" == */ ]]; do
                 trimmed_path="${trimmed_path%/}"
             done
+            [[ "$repeated" == "false" ]] || continue
             measured_paths+=("$trimmed_path")
             [[ "$trimmed_path" == *"$measured_separator"* ]] && measured_joined_usable=false
             measured_joined+="$measured_separator$trimmed_path$measured_separator"
@@ -477,7 +557,9 @@ emit_deduplicated_dry_run_ledger() {
             ancestor="${ancestor%/}"
         done
         covered_by=""
-        if [[ ${#measured_paths[@]} -gt 0 ]]; then
+        if [[ "${record_repeats[$record_index]}" == "true" ]]; then
+            covered_by="$path"
+        elif [[ ${#measured_paths[@]} -gt 0 ]]; then
             while [[ "$ancestor" == */* ]]; do
                 ancestor="${ancestor%/*}"
                 [[ -n "$ancestor" ]] || break
@@ -549,7 +631,8 @@ render_clean_preview_from_ledger() {
             [[ "$count" =~ ^[0-9]+$ && "$count" -gt 0 ]] || count=1
             local item_note=""
             [[ "$count" -gt 1 ]] && item_note=", $count items"
-            # A row inside another measured candidate stays visible, so the
+            # A row inside another measured candidate, or one an earlier area
+            # lists as well, stays visible, so the
             # user can still copy it into the whitelist, but its bytes and
             # items are already in the ancestor's row.
             if [[ -n "$covered_by" ]]; then
@@ -696,6 +779,14 @@ prompt_for_system_clean() {
 }
 
 CLEANUP_DONE=false
+CLEANUP_RUNNING=false
+# read_key runs in a command substitution. Ctrl-C at the admin prompt kills it
+# before it can put echo and line input back, so cleanup() does. Not with output
+# in a pipe, where the mode may be a pager's (see mole_save_tty).
+CLEAN_ORIGINAL_STTY=""
+if [[ -t 0 && -t 1 ]]; then
+    CLEAN_ORIGINAL_STTY=$(stty -g 2> /dev/null || true)
+fi
 # Set once a cleanup or preview starts. Escape cancels with a zero exit code.
 CLEAN_STATUS_ON_SUCCESS=""
 # shellcheck disable=SC2329
@@ -717,13 +808,28 @@ cleanup() {
 
     stop_sudo_session
 
+    # Set only when something changed: a background run may read the mode but is
+    # stopped (SIGTTOU) for writing it.
+    if [[ -n "$CLEAN_ORIGINAL_STTY" && "$(stty -g 2> /dev/null || true)" != "$CLEAN_ORIGINAL_STTY" ]]; then
+        stty "$CLEAN_ORIGINAL_STTY" 2> /dev/null || true
+    fi
     show_cursor
 
     # Close any open clean session started before an early exit, prompt cancel,
     # or signal trap. Normal runs already called log_operation_session_end and
     # cleared _MOLE_OPLOG_RUN_COMMAND.
-    if [[ "${_MOLE_OPLOG_RUN_COMMAND:-}" == "clean" ]]; then
-        log_operation_session_end "clean" "${files_cleaned:-0}" "${total_size_cleaned:-0}"
+    if [[ "${_MOLE_OPLOG_RUN_COMMAND:-}" == "clean" || "$signal" != EXIT ]]; then
+        # Rows are counted when they are finished; the sinks count every item.
+        local stopped_items="${files_cleaned:-0}" stopped_kb="${total_size_cleaned:-0}"
+        _mole_log_interrupted_removal
+        [[ $stopped_items -ge $_MOLE_REMOVED_ITEMS ]] || stopped_items=$_MOLE_REMOVED_ITEMS
+        [[ $stopped_kb -ge $_MOLE_REMOVED_KB ]] || stopped_kb=$_MOLE_REMOVED_KB
+        if [[ "${_MOLE_OPLOG_RUN_COMMAND:-}" == "clean" ]]; then
+            log_operation_session_end "clean" "$stopped_items" "$stopped_kb"
+        fi
+        if [[ "$signal" != EXIT && "${CLEANUP_RUNNING:-false}" == "true" && "$DRY_RUN" != "true" ]]; then
+            mole_report_stopped_run "Cleanup stopped" "$stopped_items" "$stopped_kb"
+        fi
     fi
 
     [[ -n "$CLEAN_STATUS_ON_SUCCESS" ]] || return 0
@@ -1605,6 +1711,10 @@ _safe_clean_impl() {
         MOLE_CLEAN_CANCEL_STATUS=$cleanup_interrupt_rc
         export MOLE_CLEAN_CANCEL_STATUS
         _mole_note_clean_cancel_source "$description"
+        # What this row removed before the stop is gone, so it counts.
+        if [[ $total_count -gt 0 && "$DRY_RUN" != "true" ]]; then
+            mole_add_cleaned_row "$total_count" "$total_size_kb"
+        fi
         return "$cleanup_interrupt_rc"
     fi
 
@@ -1734,7 +1844,7 @@ refuse_cleanup_without_write_access() {
 
     printf 'vole clean cannot remove files from this shell: writing to %s was refused (%s).\n' "$(mole_tilde_path "$refused_target")" "$refused_reason" >&2
     printf 'Nothing was removed.' >&2
-    [[ "$refused_reason" == "Read-only file system" ]] || printf ' If this shell runs in a sandbox, run vole clean in your own terminal.' >&2
+    [[ "$refused_reason" == "Read-only file system" ]] || printf ' If this shell runs in a sandbox, run %s clean in your own terminal.' "$(mole_cli_name)" >&2
     printf '\n' >&2
     return 1
 }
@@ -1742,6 +1852,7 @@ refuse_cleanup_without_write_access() {
 start_cleanup() {
     # Set current command for operation logging
     export MOLE_CURRENT_COMMAND="clean"
+    CLEANUP_RUNNING=true
     MOLE_CLEAN_CANCEL_STATUS=0
     export MOLE_CLEAN_CANCEL_STATUS
     MOLE_CLEAN_CANCEL_SOURCE=""
@@ -1796,11 +1907,15 @@ start_cleanup() {
         # Preview system section when sudo is already cached (no password prompt).
         if adopt_sudo_session; then
             SYSTEM_CLEAN=true
-            echo -e "${GREEN}${ICON_SUCCESS}${NC} Admin access available, system preview included"
+            local preview_scope=", system preview included"
+            clean_section_enabled "System" || preview_scope=""
+            echo -e "${GREEN}${ICON_SUCCESS}${NC} Admin access available${preview_scope}"
             echo ""
+        elif ! clean_section_enabled "System"; then
+            SYSTEM_CLEAN=false
         else
             SYSTEM_CLEAN=false
-            echo -e "${GRAY}${ICON_WARNING} System caches need sudo, run ${NC}sudo -v && vole clean --dry-run${GRAY} for full preview${NC}"
+            echo -e "${GRAY}${ICON_WARNING} System caches need sudo, run ${NC}sudo -v && $(mole_cli_name) clean --dry-run${GRAY} for full preview${NC}"
             echo ""
         fi
         return
@@ -1811,7 +1926,7 @@ start_cleanup() {
             SYSTEM_CLEAN=true
             echo -e "${GREEN}${ICON_SUCCESS}${NC} Admin access already available"
             echo ""
-        else
+        elif clean_section_enabled "System"; then
             prompt_for_system_clean
         fi
     else
@@ -1819,10 +1934,14 @@ start_cleanup() {
         echo "Running in non-interactive mode"
         if adopt_sudo_session; then
             SYSTEM_CLEAN=true
-            echo "  ${ICON_LIST} System-level cleanup enabled, sudo session active"
+            if clean_section_enabled "System"; then
+                echo "  ${ICON_LIST} System-level cleanup enabled, sudo session active"
+            fi
         else
             SYSTEM_CLEAN=false
-            echo "  ${ICON_LIST} System-level cleanup skipped, requires sudo"
+            if clean_section_enabled "System"; then
+                echo "  ${ICON_LIST} System-level cleanup skipped, requires sudo"
+            fi
         fi
         echo "  ${ICON_LIST} User-level cleanup will proceed automatically"
         echo ""
@@ -1930,6 +2049,9 @@ perform_cleanup() {
             fi
         done
 
+        # A line with a trailing comment holds two entries, but it is one rule.
+        custom_count=$((custom_count - ${WHITELIST_COMMENTED_COUNT:-0}))
+
         if [[ $custom_count -gt 0 || $predefined_count -gt 0 ]]; then
             local summary=""
             [[ $predefined_count -gt 0 ]] && summary+="$predefined_count core"
@@ -1941,6 +2063,16 @@ perform_cleanup() {
             # cleanup rows a screen down. mo clean --whitelist shows them.
             echo -e "${BLUE}${ICON_ADMIN}${NC} Whitelist: $summary"
         fi
+    fi
+
+    if [[ -z "$EXTERNAL_VOLUME_TARGET" ]] &&
+        [[ ${#CLEAN_SKIPPED_SECTIONS[@]} -gt 0 || "$CLEAN_KEEP_TRASH" == "true" ]]; then
+        local skipped_sections="" skipped_section
+        for skipped_section in ${CLEAN_SKIPPED_SECTIONS[@]+"${CLEAN_SKIPPED_SECTIONS[@]}"}; do
+            skipped_sections+="${skipped_sections:+, }$skipped_section"
+        done
+        [[ "$CLEAN_KEEP_TRASH" != "true" ]] || skipped_sections+="${skipped_sections:+, }Trash"
+        echo -e "${BLUE}${ICON_ADMIN}${NC} Left out: $skipped_sections"
     fi
 
     if [[ -t 1 && "$DRY_RUN" != "true" ]]; then
@@ -2007,10 +2139,13 @@ perform_cleanup() {
                 clean_external_volume_target "$EXTERNAL_VOLUME_TARGET" || return $?
             end_section
         else
-            start_project_cache_prefetch
+            # Only Developer tools collects this scan.
+            if clean_section_enabled "Developer tools"; then
+                start_project_cache_prefetch
+            fi
 
             # ===== 1. System =====
-            if [[ "$SYSTEM_CLEAN" == "true" ]]; then
+            if [[ "$SYSTEM_CLEAN" == "true" ]] && clean_section_enabled "System"; then
                 start_section "System"
                 _run_cleanup_step clean_deep_system || return $?
                 _run_cleanup_step clean_local_snapshots || return $?
@@ -2026,97 +2161,125 @@ perform_cleanup() {
             fi
 
             # ===== 2. User essentials =====
-            start_section "User essentials"
-            _run_cleanup_step clean_user_essentials || return $?
-            _run_cleanup_step clean_finder_metadata || return $?
-            end_section
+            if clean_section_enabled "User essentials"; then
+                start_section "User essentials"
+                _run_cleanup_step clean_user_essentials || return $?
+                _run_cleanup_step clean_finder_metadata || return $?
+                end_section
+            fi
 
             # ===== 3. App caches (merged sandboxed and standard app caches) =====
-            start_section "App caches"
-            _run_cleanup_step clean_app_caches || return $?
-            end_section
+            if clean_section_enabled "App caches"; then
+                start_section "App caches"
+                _run_cleanup_step clean_app_caches || return $?
+                end_section
+            fi
 
             # ===== 4. Browsers =====
-            start_section "Browsers"
-            _run_cleanup_step clean_browsers || return $?
-            end_section
+            if clean_section_enabled "Browsers"; then
+                start_section "Browsers"
+                _run_cleanup_step clean_browsers || return $?
+                end_section
+            fi
 
             # ===== 5. Cloud & Office =====
-            start_section "Cloud & Office"
-            local _perf_cloud_office_start
-            debug_timer_start _perf_cloud_office_start
-            local cloud_office_rc=0
-            _run_cleanup_step run_cloud_and_office_cleanup || cloud_office_rc=$?
-            debug_timer_end "cleanup step: run_cloud_and_office_cleanup" \
-                _perf_cloud_office_start
-            if [[ $cloud_office_rc -ne 0 ]]; then
-                if mole_rc_timeout_or_signal "$cloud_office_rc"; then
-                    _mole_record_clean_cancellation "$cloud_office_rc"
-                    return "$cloud_office_rc"
-                else
-                    log_warning "Cloud & Office cleanup failed with exit code $cloud_office_rc"
+            if clean_section_enabled "Cloud & Office"; then
+                start_section "Cloud & Office"
+                local _perf_cloud_office_start
+                debug_timer_start _perf_cloud_office_start
+                local cloud_office_rc=0
+                _run_cleanup_step run_cloud_and_office_cleanup || cloud_office_rc=$?
+                debug_timer_end "cleanup step: run_cloud_and_office_cleanup" \
+                    _perf_cloud_office_start
+                if [[ $cloud_office_rc -ne 0 ]]; then
+                    if mole_rc_timeout_or_signal "$cloud_office_rc"; then
+                        _mole_record_clean_cancellation "$cloud_office_rc"
+                        return "$cloud_office_rc"
+                    else
+                        log_warning "Cloud & Office cleanup failed with exit code $cloud_office_rc"
+                    fi
                 fi
+                end_section
             fi
-            end_section
 
             # ===== 6. Developer tools (merged CLI and GUI tooling) =====
-            start_section "Developer tools"
-            _run_cleanup_step clean_developer_tools || return $?
-            end_section
+            if clean_section_enabled "Developer tools"; then
+                start_section "Developer tools"
+                _run_cleanup_step clean_developer_tools || return $?
+                end_section
+            fi
 
             # ===== 7. Apps & utilities =====
-            start_section "Apps & utilities"
-            _run_cleanup_step clean_user_gui_applications || return $?
-            end_section
+            if clean_section_enabled "Apps & utilities"; then
+                start_section "Apps & utilities"
+                _run_cleanup_step clean_user_gui_applications || return $?
+                end_section
+            fi
 
             # ===== 8. Virtualization =====
-            start_section "Virtualization"
-            _run_cleanup_step clean_virtualization_tools || return $?
-            end_section
+            if clean_section_enabled "Virtualization"; then
+                start_section "Virtualization"
+                _run_cleanup_step clean_virtualization_tools || return $?
+                end_section
+            fi
 
             # ===== 9. Application Support =====
-            start_section "Application Support"
-            _run_cleanup_step clean_application_support_logs || return $?
-            end_section
+            if clean_section_enabled "Application Support"; then
+                start_section "Application Support"
+                _run_cleanup_step clean_application_support_logs || return $?
+                end_section
+            fi
 
             # ===== 10. App leftovers =====
-            start_section "App leftovers"
-            _run_cleanup_step clean_orphaned_app_data || return $?
-            _run_cleanup_step clean_orphaned_system_services || return $?
-            # No stale-LaunchServices step here. An earlier note said
-            # `lsregister -u` fails with -10814 for an app that is already
-            # gone; on macOS 27.0.1 (2026-10-27) it exits 0 and the record
-            # leaves the dump, so only the product decision keeps this out.
-            # `mo optimize` no longer rebuilds LaunchServices either: the
-            # rebuild made a running VPN extension read as reinstalled.
-            _run_cleanup_step clean_orphaned_container_stubs || return $?
-            _run_cleanup_step show_user_launch_agent_hint_notice || return $?
-            end_section
+            if clean_section_enabled "App leftovers"; then
+                start_section "App leftovers"
+                _run_cleanup_step clean_orphaned_app_data || return $?
+                _run_cleanup_step clean_orphaned_system_services || return $?
+                # No stale-LaunchServices step here. An earlier note said
+                # `lsregister -u` fails with -10814 for an app that is already
+                # gone; on macOS 27.0.1 (2026-10-27) it exits 0 and the record
+                # leaves the dump, so only the product decision keeps this out.
+                # `mo optimize` no longer rebuilds LaunchServices either: the
+                # rebuild made a running VPN extension read as reinstalled.
+                _run_cleanup_step clean_orphaned_container_stubs || return $?
+                _run_cleanup_step show_user_launch_agent_hint_notice || return $?
+                end_section
+            fi
 
             # ===== 11. Apple Silicon =====
-            _run_cleanup_step clean_apple_silicon_caches || return $?
+            if clean_section_enabled "Apple Silicon updates"; then
+                _run_cleanup_step clean_apple_silicon_caches || return $?
+            fi
 
             # ===== 12. Device backups & firmware =====
             # iOS backups are reported once, in the Large files section; a second
             # row here used a different size formatter and confused users.
-            start_section "Device backups & firmware"
-            _run_cleanup_step clean_cached_device_firmware || return $?
-            end_section
+            if clean_section_enabled "Device backups & firmware"; then
+                start_section "Device backups & firmware"
+                _run_cleanup_step clean_cached_device_firmware || return $?
+                end_section
+            fi
 
             # ===== 13. Time Machine =====
-            start_section "Time Machine"
-            _run_cleanup_step clean_time_machine_failed_backups || return $?
-            end_section
+            if clean_section_enabled "Time Machine"; then
+                start_section "Time Machine"
+                _run_cleanup_step clean_time_machine_failed_backups || return $?
+                end_section
+            fi
 
             # ===== 14. Large files =====
-            start_section "Large files"
-            _run_cleanup_step check_large_file_candidates || return $?
-            end_section
+            if clean_section_enabled "Large files"; then
+                start_section "Large files"
+                _run_cleanup_step check_large_file_candidates || return $?
+                end_section
+            fi
 
             # ===== 15. Project artifacts =====
-            start_section "Project artifacts"
-            _run_cleanup_step show_project_artifact_hint_notice || return $?
-            end_section
+            if clean_section_enabled "Project artifacts"; then
+                start_section "Project artifacts"
+                _run_cleanup_step show_project_artifact_hint_notice || return $?
+                end_section
+            fi
         fi
     }
     run_clean_sections || cleanup_cancel_rc=$?
@@ -2183,6 +2346,7 @@ perform_cleanup() {
             cancel_reason="A required cleanup step failed (exit $cleanup_cancel_rc)."
         fi
         summary_details+=("${GRAY}${ICON_WARNING}${NC} $cancel_reason Remaining cleanup was skipped.")
+        [[ -z "$_MOLE_PARTLY_REMOVED_PATH" ]] || summary_details+=("$(mole_partly_removed_text)")
         log_warning_to_file "$cancel_reason Section: ${CURRENT_SECTION:-unknown}."
     fi
 
@@ -2277,7 +2441,7 @@ perform_cleanup() {
     else
         if [[ $cleanup_cancel_rc -eq 0 ]]; then
             summary_status="info"
-            if [[ ${#DEFERRED_CLEANUP_FAMILIES[@]} -gt 0 || ${MOLE_CLEAN_REMOVAL_TIMEOUTS:-0} -gt 0 ]]; then
+            if [[ ${#DEFERRED_CLEANUP_FAMILIES[@]} -gt 0 || ${MOLE_CLEAN_REMOVAL_TIMEOUTS:-0} -gt 0 || $_MOLE_FAILED_REMOVALS -gt 0 ]]; then
                 if [[ "$DRY_RUN" == "true" ]]; then
                     summary_details+=("No additional reclaimable space detected.")
                 else
@@ -2293,6 +2457,14 @@ perform_cleanup() {
         while IFS= read -r free_space_line; do
             summary_details+=("$free_space_line")
         done < <(emit_free_space_summary "$initial_free_space_kb" "$free_space_target" "$final_disk_free_kb")
+    fi
+
+    if [[ "$DRY_RUN" != "true" && $_MOLE_FAILED_REMOVALS -gt 0 ]]; then
+        local failed_line
+        failed_line="$(mole_count_label "$_MOLE_FAILED_REMOVALS" item) could not be removed"
+        [[ $_MOLE_FAILED_REMOVALS -eq 1 ]] || failed_line+=", the first"
+        failed_line+=" ($_MOLE_FAILED_REMOVAL_REASON): $(mole_terminal_safe_text "$(mole_tilde_path "$_MOLE_FAILED_REMOVAL_PATH")")"
+        summary_details+=("${YELLOW}${ICON_WARNING}${NC} $failed_line")
     fi
 
     if [[ "$DRY_RUN" == "true" &&
@@ -2356,6 +2528,7 @@ perform_cleanup() {
     fi
 
     # Log session end with summary
+    CLEANUP_RUNNING=false
     log_operation_session_end "clean" "$files_cleaned" "$total_size_cleaned"
 
     print_summary_block "$summary_heading" "${summary_details[@]}"
@@ -2428,6 +2601,21 @@ main() {
                     exit 1
                 fi
                 EXTERNAL_VOLUME_TARGET=$(validate_external_volume_target "$1") || exit 1
+                ;;
+            "--skip-section")
+                shift
+                if [[ $# -eq 0 ]]; then
+                    echo "Missing name for --skip-section" >&2
+                    exit 1
+                fi
+                if ! skip_clean_section "$1"; then
+                    echo "Unknown section for --skip-section: $1" >&2
+                    printf 'Sections: %s\n' "$(clean_section_list)" >&2
+                    exit 1
+                fi
+                ;;
+            "--keep-trash")
+                CLEAN_KEEP_TRASH=true
                 ;;
             "--whitelist")
                 source "$SCRIPT_DIR/../lib/manage/whitelist.sh"

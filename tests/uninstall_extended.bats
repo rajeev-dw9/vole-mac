@@ -344,12 +344,46 @@ drain_pending_input() {
 }
 remove_mole false < <(printf '\n')
 EOF
-        [ "$status" -eq 0 ] || { echo "$shape: $output"; return 1; }
+        # A listed link that was left behind is reported, not skipped silently.
+        [ "$status" -eq 1 ] || { echo "$shape: $output"; return 1; }
+        [[ "$output" == *"it changed while waiting"* ]] || { echo "$shape: $output"; return 1; }
         [[ "$output" == *"$iso/.local/bin/vole"* ]] || { echo "$shape: link was never listed: $output"; return 1; }
         grep -q 'unrelated replacement' "$iso/.local/bin/vole" || { echo "$shape: replacement removed"; return 1; }
         grep -q 'unrelated replacement' "$iso/elsewhere/tool" || return 1
     done
     [ -f "$PROJECT_ROOT/vole" ]
+}
+
+@test "remove_mole removes a link that points at another own link" {
+    local iso="$BATS_TEST_TMPDIR/chained-remove"
+    mkdir -p "$iso/.local/bin" "$iso/bin"
+    ln -s "$PROJECT_ROOT/vole" "$iso/.local/bin/vole"
+    ln -s "$iso/.local/bin/vole" "$iso/bin/vole"
+    run env HOME="$iso" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_MODE=1 MOLE_TEST_NO_AUTH=1 \
+        /bin/bash --noprofile --norc <<'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/core/common.sh"
+source "$PROJECT_ROOT/lib/manage/remove.sh"
+SCRIPT_PATH="$PROJECT_ROOT/vole"
+SCRIPT_DIR="$PROJECT_ROOT"
+_remove_own_links() { printf '%s\n' "$HOME/.local/bin/vole" "$HOME/bin/vole"; }
+remove_mole false < <(printf '\n')
+EOF
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ ! -L "$iso/bin/vole" ] || { echo "dangling link left: $output"; return 1; }
+    [ ! -L "$iso/.local/bin/vole" ] || return 1
+    [ -f "$PROJECT_ROOT/vole" ]
+}
+
+@test "vole remove honours MOLE_DRY_RUN=1" {
+    local iso="$BATS_TEST_TMPDIR/dry-env-remove"
+    mkdir -p "$iso/.config/vole" "$iso/.cache/vole"
+    printf 'mine\n' > "$iso/.config/vole/whitelist"
+    run /bin/bash -c "printf '\n' | env HOME='$iso' MOLE_DRY_RUN=1 MOLE_TEST_MODE=1 MOLE_TEST_NO_AUTH=1 '$PROJECT_ROOT/vole' remove"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"DRY RUN MODE"* ]] || { echo "$output"; return 1; }
+    [ -f "$iso/.config/vole/whitelist" ] || return 1
+    [ -d "$iso/.cache/vole" ]
 }
 
 @test "remove_mole preserves custom config and unrelated default settings (#1589)" {
@@ -2507,6 +2541,84 @@ INNER
     [[ "$output" == *'"uninstall_name": "Slack"'* ]] || return 1
     [[ "$output" == *'"bundle_id": "com.tinyspeck.slackmacgap"'* ]] || return 1
     [[ "$output" == *'"source": "App"'* ]]
+}
+
+@test "uninstall leaves Vole itself out and says so when it is named" {
+    local apps="$BATS_TEST_TMPDIR/own" engine
+    engine="$apps/Vole.app/Contents/Resources/engine"
+    mkdir -p "$engine" "$apps/Renamed.app" "$apps/Volet.app"
+    ln -s "$PROJECT_ROOT/lib" "$engine/lib"
+    cp -R "$PROJECT_ROOT/bin" "$engine/bin"
+
+    run env HOME="$HOME" APPS="$apps" MOLE_TEST_NO_AUTH=1 /bin/bash --noprofile --norc <<'EOF'
+set -euo pipefail
+source "$APPS/Vole.app/Contents/Resources/engine/bin/uninstall.sh"
+trap - EXIT
+uninstall_print_app_search_dirs() { printf '%s\n' "$APPS"; }
+uninstall_app_is_currently_eligible "$APPS/Vole.app" unknown && echo OWN_PATH_LISTED
+uninstall_app_is_currently_eligible "$APPS/Renamed.app" io.github.vole.Vole && echo OWN_ID_LISTED
+uninstall_app_is_currently_eligible "$APPS/Volet.app" com.example.volet && echo OTHER_LISTED
+
+log_operation_session_start() { :; }
+clear_screen() { :; }
+batch_uninstall_applications() { echo BATCH_REACHED; }
+: > "$HOME/own-scan"
+scan_applications() { printf '%s\n' "$HOME/own-scan"; }
+load_applications() { apps_data=("1|$APPS/Volet.app|Volet|com.example.volet|1MB|Today|1024"); }
+for name in Vole vole.app "$APPS/Vole.app"; do
+    : > "$HOME/own-scan"
+    rc=0
+    main "$name" || rc=$?
+    echo "RC=$rc"
+done
+# Another app that really is called Vole stays reachable.
+load_applications() { apps_data=("1|$APPS/Renamed.app|Vole|com.example.vole|1MB|Today|1024"); }
+: > "$HOME/own-scan"
+main Vole
+# So does an app whose name or path only starts or ends with Vole, unquoted.
+selected_names() { local row; for row in "${selected_apps[@]}"; do echo "SELECTED=${row#*|}"; done; }
+batch_uninstall_applications() { echo BATCH_REACHED; selected_names; }
+load_applications() { apps_data=("1|$APPS/Vole Editor.app|Vole Editor|com.example.editor|1MB|Today|1024" "1|$APPS/My Vole.app|Mine|com.example.mine|1MB|Today|1024"); }
+for words in "vole editor" "$APPS/My Vole.app"; do
+    : > "$HOME/own-scan"
+    # shellcheck disable=SC2086  # The words arrive split, as from a shell.
+    main $words
+done
+# Vole beside another app's name is still Vole.
+: > "$HOME/own-scan"
+main Vole Mine || echo "BOTH_RC=$?"
+EOF
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" != *"OWN_PATH_LISTED"* && "$output" != *"OWN_ID_LISTED"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"OTHER_LISTED"* ]] || { echo "$output"; return 1; }
+    [ "$(grep -c 'Vole does not uninstall itself' <<< "$output")" -eq 4 ] || { echo "$output"; return 1; }
+    # The command it names is this copy: Vole.app puts no `vole` on PATH.
+    [[ "$output" == *"engine/vole remove, then move Vole.app"* ]] || { echo "$output"; return 1; }
+    [ "$(grep -c '^RC=1' <<< "$output")" -eq 3 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"BOTH_RC=1"* ]] || { echo "$output"; return 1; }
+    [ "$(grep -c BATCH_REACHED <<< "$output")" -eq 3 ] || { echo "$output"; return 1; }
+    [ "$(grep -c '^SELECTED=' <<< "$output")" -eq 2 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"SELECTED=$apps/Vole Editor.app|"* && "$output" == *"SELECTED=$apps/My Vole.app|"* ]] || { echo "$output"; return 1; }
+}
+
+@test "a leftover uninstall cache lock is cleared instead of waited for" {
+    run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_NO_AUTH=1 /bin/bash --noprofile --norc <<'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/bin/uninstall.sh"
+trap - EXIT
+lock="$HOME/leftover.lock"
+mkdir -p "$lock"
+get_file_mtime() { echo 1000; }
+get_epoch_seconds() { echo 1011; }
+SECONDS=0
+uninstall_acquire_metadata_lock "$lock"
+[[ $SECONDS -le 2 ]] || { echo "waited ${SECONDS}s"; exit 1; }
+# A lock in use is still respected.
+get_epoch_seconds() { echo 1005; }
+sleep() { :; }
+! uninstall_acquire_metadata_lock "$lock"
+EOF
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
 }
 
 @test "uninstall --list text table keeps the size column aligned for CJK uninstall names" {
@@ -4884,6 +4996,30 @@ SCRIPT
     [[ "$output" == *"count=1"* ]] || { echo "$output"; return 1; }
     [[ "$output" == *"match=1000|/Applications/Foo.app|"* ]] || { echo "$output"; return 1; }
     [[ "$output" != *"CASK_PROBED"* ]] || { echo "$output"; return 1; }
+}
+
+@test "match_apps_by_name takes a cask token before a part of another app's name" {
+    run /bin/bash --noprofile --norc << 'SCRIPT'
+set -euo pipefail
+selected_apps=()
+apps_data=(
+	"1000|/Applications/GitHub Copilot for Xcode.app|GitHub Copilot for Xcode|com.github.CopilotForXcode|1 MB|1000000|1024"
+	"1001|/Applications/GitHub Desktop.app|GitHub Desktop|com.github.GitHubClient|1 MB|1000001|1024"
+)
+source "$PROJECT_ROOT/tests/test_match_apps_helper.sh"
+brew_cask_token_app_names() { [[ "$1" == github ]] && echo "GitHub Desktop.app"; return 0; }
+get_brew_cask_name() { [[ "$1" == "/Applications/GitHub Desktop.app" ]] && echo github; }
+match_apps_by_name "github"
+echo "count=${#selected_apps[@]}"
+echo "match=${selected_apps[0]-}"
+match_apps_by_name "copilot"
+echo "part=${#selected_apps[@]}:${selected_apps[0]-}"
+SCRIPT
+
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"count=1"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"match=1001|/Applications/GitHub Desktop.app|"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"part=1:1000|"* ]] || { echo "$output"; return 1; }
 }
 
 @test "match_apps_by_name skips a cask token several apps share and reports an unknown token" {

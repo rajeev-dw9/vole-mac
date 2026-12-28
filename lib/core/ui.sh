@@ -36,6 +36,24 @@ clear_screen() { printf '\033[2J\033[H'; }
 hide_cursor() { [[ -t 1 ]] && printf '\033[?25l' >&2 || true; }
 show_cursor() { [[ -t 1 ]] && printf '\033[?25h' >&2 || true; }
 
+# Bash 3.2 skips its own terminal restore when a trap exits during a silent or
+# single-key read, which leaves the caller's shell without echo and line input.
+# Scripts save the state at start and restore it from their exit handler.
+# With output in a pipe a pager may own the mode: `less` is raw before or after
+# this runs, so saving or restoring would undo what it set or put back.
+_MOLE_SAVED_STTY=""
+mole_save_tty() {
+    [[ -t 0 && -t 1 ]] || return 0
+    _MOLE_SAVED_STTY=$(stty -g 2> /dev/null) || _MOLE_SAVED_STTY=""
+}
+
+mole_restore_tty() {
+    [[ -n "${_MOLE_SAVED_STTY:-}" && -t 0 ]] || return 0
+    # Write only a changed state: setting it from a background job stops the job.
+    [[ "$(stty -g 2> /dev/null || true)" == "$_MOLE_SAVED_STTY" ]] ||
+        stty "$_MOLE_SAVED_STTY" 2> /dev/null || true
+}
+
 # OSC 7501 program status. Callers supply protocol constants only. A report
 # replaces the previous record, so include the program name on every write.
 mole_report_program_status() {

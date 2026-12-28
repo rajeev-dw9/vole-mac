@@ -215,10 +215,17 @@ mole_git_repo_root() {
 # deadline, or a signal status.
 MOLE_GIT_SELECTED_DEVELOPER_DIR=""
 mole_git_selected_developer_dir() {
-    local deadline="${1:-}" probe_timeout="" git_bin="" answer="" probe_rc=0
+    local git_bin=""
     [[ -z "$MOLE_GIT_SELECTED_DEVELOPER_DIR" && -z "${DEVELOPER_DIR:-}" ]] || return 0
     git_bin=$(command -v git) || return 0
     [[ "$git_bin" == /usr/bin/git || "$git_bin" -ef /usr/bin/git ]] || return 0
+    mole_selected_developer_dir "${1:-}"
+}
+
+# The same question and answer for any other Apple shim, such as pip3.
+mole_selected_developer_dir() {
+    local deadline="${1:-}" probe_timeout="" answer="" probe_rc=0
+    [[ -z "$MOLE_GIT_SELECTED_DEVELOPER_DIR" && -z "${DEVELOPER_DIR:-}" ]] || return 0
     probe_timeout=$(_mole_timeout_with_deadline "$MOLE_TIMEOUT_HINT_SCAN_SEC" "$deadline") || return 124
     answer=$(run_with_timeout "$probe_timeout" /usr/bin/xcode-select -p 2> /dev/null) || probe_rc=$?
     [[ $probe_rc -le 128 ]] || return "$probe_rc"
@@ -226,12 +233,20 @@ mole_git_selected_developer_dir() {
     MOLE_GIT_SELECTED_DEVELOPER_DIR="$answer"
 }
 
-# Run a bounded `git ls-files` in a repository from directory $3. Inherited Git
+# Run one bounded, read-only Git query in a repository from directory $3. Inherited Git
 # routing and pathspec switches are ignored so the repository's own index
-# answers and fsmonitor hooks never run. Callers name a path with
+# answers and fsmonitor hooks never run. A partial clone may name its own upload
+# program for a missing object, so nothing is fetched either; Git before 2.44
+# ignores GIT_NO_LAZY_FETCH and needs the empty protocol list. Callers name a path with
 # mole_git_path_spec; a bare name would be read as a glob. Returns git's or the
 # timeout's status.
 mole_git_ls_files() {
+    local repo="$1" deadline="$2" dir="$3"
+    shift 3
+    _mole_git_query "$repo" "$deadline" "$dir" ls-files "$@"
+}
+
+_mole_git_query() {
     local repo="$1"
     local deadline="$2"
     local dir="$3"
@@ -253,11 +268,19 @@ mole_git_ls_files() {
         [[ "$developer_dir" == /* && -x "$git_bin" && ! -L "$git_bin" ]] || return 2
         probe_timeout=$(_mole_timeout_with_deadline "$MOLE_TIMEOUT_HINT_SCAN_SEC" "$deadline") || return 124
     fi
-    run_with_timeout "$probe_timeout" \
-        env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR \
-        -u GIT_LITERAL_PATHSPECS -u GIT_GLOB_PATHSPECS -u GIT_NOGLOB_PATHSPECS -u GIT_ICASE_PATHSPECS \
-        GIT_OPTIONAL_LOCKS=0 \
-        "$git_bin" -c core.fsmonitor=false --git-dir="$repo/.git" --work-tree="$repo" -C "$dir" ls-files "$@" 2> /dev/null
+    # Git says "error: Could not read" and exits 0 when an object it needs is
+    # missing. That answer left something out, so it counts as no answer.
+    local query_rc=0 complaints=""
+    {
+        complaints=$(run_with_timeout "$probe_timeout" \
+            env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR \
+            -u GIT_LITERAL_PATHSPECS -u GIT_GLOB_PATHSPECS -u GIT_NOGLOB_PATHSPECS -u GIT_ICASE_PATHSPECS \
+            LC_ALL=C GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=none \
+            "$git_bin" -c core.fsmonitor=false --git-dir="$repo/.git" --work-tree="$repo" -C "$dir" "$@" \
+            2>&1 >&3 3>&-) || query_rc=$?
+    } 3>&1
+    [[ $query_rc -eq 0 ]] || return "$query_rc"
+    [[ $'\n'"$complaints" != *$'\n'"error: "* ]] || return 2
 }
 
 # The pathspec for a physical path inside repository $1, set in
@@ -302,6 +325,71 @@ mole_path_has_git_tracked_files() {
     return 1
 }
 
+# Whether a folder with an everyday name (build, dist, vendor) is work Git has no
+# copy of. "Nothing tracked" does not say so: a new script in an unignored
+# build/ shows as untracked, an allow-list or "build/*" hides what is in the
+# folder without calling the folder itself output, and a project folder the
+# repository ignores whole (an installed plugin) has no tracked files to speak
+# for it. So Git must show nothing new here, must ignore the folder itself but
+# not the project around it, and must track a file of that project. $1 is
+# physical. Statuses as mole_path_has_git_tracked_files.
+mole_path_is_unrecorded_in_git() {
+    local path="${1%/}" deadline="${2:-}" repo="" project="" rc=0
+    mole_find_git_project_repo "$path" || return 1
+    repo="$MOLE_GIT_REPO_ROOT"
+    project="${path%/*}"
+    mole_git_selected_developer_dir "$deadline" || rc=$?
+    [[ $rc -le 128 ]] || return "$rc"
+    [[ $rc -eq 0 ]] || return 2
+    mole_git_path_spec "$repo" "$path"
+    _mole_git_lists_files "$repo" "$deadline" --others --exclude-standard -- "$MOLE_GIT_PATH_SPEC" || rc=$?
+    [[ $rc -eq 1 ]] || return "$rc"
+    rc=0
+    _mole_git_ignores "$repo" "$deadline" "$path" || rc=$?
+    [[ $rc -ne 1 ]] || return 0
+    [[ $rc -eq 0 ]] || return "$rc"
+    if [[ "$project" != "$repo" ]]; then
+        _mole_git_ignores "$repo" "$deadline" "$project" || rc=$?
+        [[ $rc -eq 1 ]] || return "$rc"
+        rc=0
+    fi
+    mole_git_path_spec "$repo" "$project"
+    _mole_git_lists_files "$repo" "$deadline" -- "$MOLE_GIT_PATH_SPEC" || rc=$?
+    [[ $rc -ne 1 ]] || return 0
+    [[ $rc -eq 0 ]] || return "$rc"
+    return 1
+}
+
+# Set MOLE_GIT_REPO_ROOT to the repository that can speak for a project folder;
+# 1 when there is none. A repository at the home itself (dotfiles kept in
+# ~/.git) lists or ignores every project below it alike, which says nothing
+# about them.
+mole_find_git_project_repo() {
+    mole_find_git_repo_root "$1" || return 1
+    [[ "$MOLE_GIT_REPO_ROOT" != "${HOME%/}" && "$MOLE_GIT_REPO_ROOT" != "${MOLE_PURGE_PHYSICAL_HOME%/}" ]]
+}
+
+# Repository $1, deadline $2, then ls-files arguments: 0 when Git names a file,
+# 1 when it names none, 2 without an answer. Signal statuses propagate.
+_mole_git_lists_files() {
+    local repo="$1" deadline="$2" names="" rc=0
+    shift 2
+    names=$(mole_git_ls_files "$repo" "$deadline" "$repo" "$@") || rc=$?
+    [[ $rc -le 128 ]] || return "$rc"
+    [[ $rc -eq 0 ]] || return 2
+    [[ -n "$names" ]]
+}
+
+# Repository $1, deadline $2, path $3: 0 when Git ignores the path, 1 when it
+# does not, 2 without an answer. --no-index: one force-added file makes the
+# index call a whole folder "not ignored", while Git has no copy of the rest.
+_mole_git_ignores() {
+    local rc=0
+    _mole_git_query "$1" "$2" "$1" check-ignore --no-index -q -- "$3" || rc=$?
+    [[ $rc -le 1 || $rc -gt 128 ]] || rc=2
+    return "$rc"
+}
+
 mole_dir_has_cachedir_tag() {
     local dir="$1"
     local tag="$dir/$MOLE_CACHEDIR_TAG_NAME"
@@ -329,6 +417,63 @@ mole_cachedir_tag_proves_build_output() {
     # read keeps a huge tag file from holding the scan.
     LC_ALL=C /usr/bin/head -c 1024 "$dir/$MOLE_CACHEDIR_TAG_NAME" 2> /dev/null |
         LC_ALL=C /usr/bin/grep -e 'created by cargo' -e 'Swift Package Manager' > /dev/null
+}
+
+# Whether a build tool made this build, dist, target, coverage or obj folder: a
+# project file beside it names the tool, or the tool left its own mark inside.
+# The name alone also fits a folder of documents. bin and vendor have their own
+# checks. target is also a common word: a cross-compiling crate keeps its boards
+# in target/<board>/ beside its own Cargo.toml. So the file beside it counts only
+# where Git answers for the folder (mole_path_is_unrecorded_in_git); elsewhere
+# Cargo, Maven or sbt must have left something inside. File tests only, since the
+# hint in clean asks too.
+purge_artifact_has_build_evidence() {
+    local path="${1%/}" project="${1%/}" item hit
+    project="${project%/*}"
+    local -a beside=() inside=()
+    case "$path" in
+        */.lake/build) return 0 ;;
+        */build)
+            beside=(build.gradle build.gradle.kts settings.gradle settings.gradle.kts package.json
+                pubspec.yaml CMakeLists.txt pyproject.toml setup.py setup.cfg meson.build build.xml
+                Podfile Package.swift "*.xcodeproj" "*.xcworkspace" "*.podspec")
+            inside=(CMakeCache.txt meson-private XCBuildData)
+            ;;
+        */dist) beside=(package.json pyproject.toml setup.py setup.cfg "*.cabal") ;;
+        */target)
+            beside=(Cargo.toml pom.xml build.sbt build.properties project.clj)
+            inside=(.rustc_info.json)
+            if ! mole_find_git_project_repo "$path"; then
+                # A folder of documents can hold classes/ too, so these names
+                # count only beside a project file of the tool that writes them.
+                for item in "${beside[@]:1}"; do
+                    [[ ! -f "$project/$item" ]] || inside=(.rustc_info.json classes maven-status task-temp-directory)
+                done
+                beside=()
+            fi
+            ;;
+        */coverage)
+            beside=(package.json pyproject.toml Gemfile Cargo.toml go.mod)
+            inside=(lcov.info lcov-report coverage-final.json)
+            ;;
+        */obj) beside=("*.csproj" "*.fsproj" "*.vbproj") ;;
+        *) return 0 ;;
+    esac
+    mole_dir_has_cachedir_tag "$path" && return 0
+    for item in ${inside[@]+"${inside[@]}"}; do
+        [[ ! -e "$path/$item" ]] || return 0
+    done
+    for item in ${beside[@]+"${beside[@]}"}; do
+        if [[ "$item" == \** ]]; then
+            # The project part stays literal; only the table's * is a glob.
+            for hit in "$project"/$item; do
+                [[ ! -e "$hit" ]] || return 0
+            done
+        elif [[ -f "$project/$item" ]]; then
+            return 0
+        fi
+    done
+    return 1
 }
 
 mole_purge_quick_hint_target_names() {
@@ -428,6 +573,15 @@ mole_purge_read_paths_config() {
         line="${line%"${line##*[![:space:]]}"}"
         [[ -z "$line" || "$line" =~ ^# ]] && continue
         line="${line/#\~/$HOME}"
+        # As the whitelist file reads them.
+        # shellcheck disable=SC2016 # The file's literal text, not an expansion.
+        case "$line" in
+            '$HOME' | '$HOME/'*) line="${line/#\$HOME/$HOME}" ;;
+            '${HOME}' | '${HOME}/'*) line="${line/#\$\{HOME\}/$HOME}" ;;
+        esac
+        # No trailing comments, unlike the whitelist: "~/Work #2" with its drive
+        # unplugged would become ~/Work, a folder nobody listed. The whole line is
+        # the name, so a commented one is reported as a missing scan folder.
         # The read-only hint checks the dataless flag before entering a root.
         if [[ "$path_mode" != literal ]]; then
             line=$(mole_purge_resolve_path_case "$line")

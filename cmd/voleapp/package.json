@@ -1,0 +1,9 @@
+{
+  "name": "voleapp-ui",
+  "private": true,
+  "type": "module",
+  "description": "Marks ui/js as ES modules for Node and names the test command. No dependencies.",
+  "scripts": {
+    "test": "node --test uitest/*.test.mjs"
+  }
+}

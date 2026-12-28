@@ -116,7 +116,7 @@ func TestCollectNetworkFirstSampleReturnsZeroRateInterfaces(t *testing.T) {
 	t.Cleanup(func() { ioCountersFunc = original })
 
 	c := &Collector{}
-	got := c.collectNetwork(time.Now())
+	got := c.collectNetwork(clockAt(time.Now()))
 	if len(got) != 1 {
 		t.Fatalf("expected first sample to render one interface, got %+v", got)
 	}
@@ -146,7 +146,7 @@ func TestCollectNetworkUsesPrimedCountersForInitialRates(t *testing.T) {
 	t.Cleanup(func() { ioCountersFunc = original })
 
 	c := NewCollector(ProcessWatchOptions{})
-	got := c.collectNetwork(c.lastNetAt.Add(time.Second))
+	got := c.collectNetwork(clockAt(c.lastNetAt.Add(time.Second)))
 	if len(got) != 1 {
 		t.Fatalf("expected one interface, got %+v", got)
 	}
@@ -177,7 +177,7 @@ func TestCollectNetworkClampsCounterReset(t *testing.T) {
 		txHistoryBuf: NewRingBuffer(NetworkHistorySize),
 	}
 
-	got := c.collectNetwork(base.Add(time.Second))
+	got := c.collectNetwork(clockAt(base.Add(time.Second)))
 	if len(got) != 1 {
 		t.Fatalf("expected one interface, got %+v", got)
 	}
@@ -257,7 +257,7 @@ func TestCollectNetworkDefaultTunnel(t *testing.T) {
 		return append([]gopsutilnet.IOCountersStat(nil), counters...), nil
 	}
 	c := &Collector{prevNet: make(map[string]networkSample), cachedNetIPs: map[string]string{"en0": "192.0.2.1"}, lastNetIPAt: now}
-	c.primeNetworkCounters(now)
+	c.primeNetworkCounters(clockAt(now))
 	for _, step := range []struct {
 		route  string
 		fail   bool
@@ -275,7 +275,7 @@ func TestCollectNetworkDefaultTunnel(t *testing.T) {
 			counters[i].BytesSent += mb
 		}
 		now = now.Add(time.Second)
-		got := c.collectNetworkFull(now)
+		got := c.collectNetworkFull(clockAt(now))
 		wantTunnel := route != "en0" && !routeErr
 		found := false
 		for _, n := range got {
@@ -328,7 +328,7 @@ func TestCollectNetworkKeepsIdleDefaultInterface(t *testing.T) {
 	}
 	now := time.Now()
 	c := &Collector{prevNet: make(map[string]networkSample), defaultNetInterface: "en0", cachedNetIPs: map[string]string{}, lastNetIPAt: now}
-	c.primeNetworkCounters(now)
+	c.primeNetworkCounters(clockAt(now))
 	names3 := func(got []NetworkStatus) string {
 		var out []string
 		for _, n := range got {
@@ -339,7 +339,7 @@ func TestCollectNetworkKeepsIdleDefaultInterface(t *testing.T) {
 
 	// Every interface idle: tie order is unspecified, but the routed one stays.
 	now = now.Add(time.Second)
-	if got := c.collectNetwork(now); len(got) != 3 || !strings.Contains(","+names3(got)+",", ",en0,") {
+	if got := c.collectNetwork(clockAt(now)); len(got) != 3 || !strings.Contains(","+names3(got)+",", ",en0,") {
 		t.Fatalf("idle routed interface dropped: %s", names3(got))
 	}
 	// Three busier interfaces keep their order; the routed one still shows.
@@ -347,7 +347,7 @@ func TestCollectNetworkKeepsIdleDefaultInterface(t *testing.T) {
 		counters[i].BytesRecv += uint64(3-i) * mb
 	}
 	now = now.Add(time.Second)
-	if got := names3(c.collectNetwork(now)); got != "en4,en5,en0" {
+	if got := names3(c.collectNetwork(clockAt(now))); got != "en4,en5,en0" {
 		t.Fatalf("busy interfaces pushed out the routed one: %s", got)
 	}
 }
@@ -392,10 +392,65 @@ func TestCollectNetworkMarksRoutedInterface(t *testing.T) {
 		cachedNetIPs:        map[string]string{"en0": "192.0.2.10", "en7": "198.51.100.7"},
 		lastNetIPAt:         now,
 	}
-	c.primeNetworkCounters(now)
-	got := c.collectNetwork(now.Add(time.Second))
+	c.primeNetworkCounters(clockAt(now))
+	got := c.collectNetwork(clockAt(now.Add(time.Second)))
 	card := renderNetworkCard(got, NetworkHistory{}, ProxyStatus{}, 40)
 	if line := card.lines[len(card.lines)-1]; line != "198.51.100.7" {
 		t.Fatalf("collected rows lost the routed interface: %+v, IP line %q", got, line)
+	}
+}
+
+func TestCollectProxyFromEnvNeverShowsCredentials(t *testing.T) {
+	const unknown = "System Proxy"
+	for value, want := range map[string]string{
+		`http://CORP\alice:hunter2@proxy.corp:8080`: "proxy.corp:8080",
+		"http://alice:hunter2%@proxy.corp:3128":     "proxy.corp:3128",
+		"http://alice:hun#ter2@proxy.corp:3128":     "proxy.corp:3128",
+		"http://alice:hun/ter2@proxy.corp:3128":     "proxy.corp:3128",
+		"http://alice:12/hunter2@proxy.corp:3128":   "proxy.corp:3128",
+		"http://alice:hun?ter2@proxy.corp:3128/":    "proxy.corp:3128",
+		"http://alice:hun^ter2@proxy.corp":          "proxy.corp",
+		"http://alice:hun@ter2@proxy.corp:3128":     "proxy.corp:3128",
+		"alice:hunter2@proxy.corp:3128":             "proxy.corp:3128",
+		"http://alice:hunter2@[fd00::1]:3128":       "[fd00::1]:3128",
+		"socks5h://127.0.0.1:1080/":                 "127.0.0.1:1080",
+		"http://alice:hunter2":                      unknown,
+		"http://alice:hunter2%40proxy.corp:3128":    unknown,
+		"http://alice:hunter2@":                     unknown,
+		"http://alice hunter2":                      unknown,
+	} {
+		got := collectProxyFromEnv(func(key string) string {
+			if key == "https_proxy" {
+				return value
+			}
+			return ""
+		})
+		if !got.Enabled || got.Host != want {
+			t.Errorf("%q: got %+v, want host %q", value, got, want)
+		}
+	}
+}
+
+func TestCollectProxyFromScutilOutputIgnoresScopedInterfaces(t *testing.T) {
+	const scoped = `
+<dictionary> {
+  ExceptionsList : <array> {
+    0 : *.local
+  }
+  FTPPassive : 1
+  __SCOPED__ : <dictionary> {
+    en5 : <dictionary> {
+      HTTPEnable : 1
+      HTTPPort : 8080
+      HTTPProxy : proxy.dock.lan
+    }
+  }
+%s}`
+	if got := collectProxyFromScutilOutput(strings.Replace(scoped, "%s", "", 1)); got.Enabled {
+		t.Fatalf("one interface's proxy reported as the system proxy: %+v", got)
+	}
+	global := strings.Replace(scoped, "%s", "  HTTPEnable : 1\n  HTTPProxy : proxy.lan\n  HTTPPort : 3128\n", 1)
+	if got := collectProxyFromScutilOutput(global); got.Host != "proxy.lan:3128" {
+		t.Fatalf("global proxy after nested dictionaries = %+v", got)
 	}
 }

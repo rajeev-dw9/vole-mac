@@ -46,7 +46,7 @@ var duBinary = "/usr/bin/du"
 var (
 	// duTimeout bounds an overview row in --json, which prints nothing until
 	// every row lands and whose callers often have shorter tool timeouts of
-	// their own. Folder listings no longer run du: folded directories use the
+	// their own; one that can wait passes --row-timeout. Folder listings no longer run du: folded directories use the
 	// native walker (measureFoldedDirWithLimiter).
 	duTimeout = 30 * time.Second
 	// overviewDuTimeout bounds an overview row. It has no fallback after its
@@ -276,14 +276,6 @@ func measureFoldedDirWithLimiter(ctx context.Context, root string, limiter *scan
 	return calculateDirSizeFastResultWithLimiter(ctx, root, limiter, filesScanned, dirsScanned, bytesScanned, currentPath)
 }
 
-func scanPathConcurrentAllEntries(ctx context.Context, root string, filesScanned, dirsScanned, bytesScanned *int64, currentPath *atomic.Value) (scanResult, error) {
-	return scanPathConcurrentWithOptions(ctx, root, filesScanned, dirsScanned, bytesScanned, currentPath, true, 0)
-}
-
-func scanPathConcurrentWithOptions(ctx context.Context, root string, filesScanned, dirsScanned, bytesScanned *int64, currentPath *atomic.Value, useSpotlight bool, entryLimit int) (scanResult, error) {
-	return scanPathConcurrentWithLimiter(ctx, root, filesScanned, dirsScanned, bytesScanned, currentPath, useSpotlight, entryLimit, nil, scanCacheReuse, newScanPublication(ctx, nil))
-}
-
 type scanCachePolicy uint8
 
 const (
@@ -432,6 +424,15 @@ scanChildren:
 		if child.IsDir() {
 			hasOverviewIgnoredDirs = hasOverviewIgnoredDirs || overviewDuIgnoreNames[child.Name()]
 			if defaultSkipDirs[child.Name()] {
+				// Left out on purpose, so the parent is incomplete but not
+				// worth scanning again: this is no transient failure.
+				incomplete.Store(true)
+				trySend(ctx, entryChan, dirEntry{
+					Name:  child.Name(),
+					Path:  fullPath,
+					State: scanUnavailable,
+					IsDir: true,
+				}, scanSendTimeout)
 				continue
 			}
 
@@ -555,11 +556,8 @@ scanChildren:
 		}, scanSendTimeout)
 
 		// Track large files only.
-		if !shouldSkipFileForLargeTracking(fullPath) {
-			minSize := atomic.LoadInt64(&largeFileMinSize)
-			if size >= minSize {
-				trySend(ctx, largeFileChan, fileEntry{Name: child.Name(), Path: fullPath, Size: size}, scanSendTimeout)
-			}
+		if size >= atomic.LoadInt64(&largeFileMinSize) {
+			trySend(ctx, largeFileChan, fileEntry{Name: child.Name(), Path: fullPath, Size: size}, scanSendTimeout)
 		}
 	}
 
@@ -723,11 +721,6 @@ func shouldFoldDirWithPath(name, path string) bool {
 	return false
 }
 
-func shouldSkipFileForLargeTracking(path string) bool {
-	ext := strings.ToLower(filepath.Ext(path))
-	return skipExtensions[ext]
-}
-
 // calculateDirSizeFastResultWithLimiter performs concurrent dir sizing using
 // readScanDir (getattrlistbulk on Darwin) while sharing limiter.seen for
 // hardlink and APFS clone deduplication.
@@ -870,11 +863,6 @@ func findLargeFilesWithSpotlight(ctx context.Context, root string, minSize int64
 		// strings.Lines keeps the terminator; a path with it never stats.
 		line = strings.TrimSuffix(line, "\n")
 		if line == "" {
-			continue
-		}
-
-		// Filter code files first (cheap).
-		if shouldSkipFileForLargeTracking(line) {
 			continue
 		}
 
@@ -1352,17 +1340,16 @@ func countableFileSize(path string, info fs.FileInfo, seen *sync.Map) (int64, fi
 	return size, attribution
 }
 
+// getActualFileSize returns the allocated bytes, as du does, so a folder reads
+// the same whether it is walked, folded or measured for the overview. That is
+// less than the length for a sparse, compressed or evicted iCloud file and more
+// for a small one: 3000 files of 6 bytes take 12 MB, not 18 KB.
 func getActualFileSize(_ string, info fs.FileInfo) int64 {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
 		return info.Size()
 	}
-
-	actualSize := stat.Blocks * 512
-	if actualSize < info.Size() {
-		return actualSize
-	}
-	return info.Size()
+	return stat.Blocks * 512
 }
 
 // fileDevice reports the device that holds a stat result. It is a variable so

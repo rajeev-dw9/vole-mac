@@ -5,8 +5,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/shirou/gopsutil/v4/net"
 )
+
+func clockAt(t time.Time) func() time.Time { return func() time.Time { return t } }
 
 func TestNetworkRatesAcrossLongWatchIntervals(t *testing.T) {
 	const mib = 1 << 20
@@ -18,7 +21,7 @@ func TestNetworkRatesAcrossLongWatchIntervals(t *testing.T) {
 	ioCountersFunc = func(bool) ([]net.IOCountersStat, error) { return stats, nil }
 
 	c.lastNetIPAt = base
-	c.collectNetwork(base)
+	c.collectNetwork(clockAt(base))
 	for tick := 1; tick <= 2; tick++ {
 		now := base.Add(time.Duration(tick) * 90 * time.Second)
 		c.lastNetIPAt = now
@@ -29,7 +32,7 @@ func TestNetworkRatesAcrossLongWatchIntervals(t *testing.T) {
 		} else {
 			stats = append(stats, net.IOCountersStat{Name: "en1", BytesRecv: 900 * mib})
 		}
-		got := c.collectNetwork(now)
+		got := c.collectNetwork(clockAt(now))
 		if len(got) != 1 || got[0].Name != "en0" || got[0].RxRateMBs != 1 || got[0].TxRateMBs != 2 {
 			t.Errorf("tick %d: want only en0 at 1 MiB/s down and 2 MiB/s up, got %+v", tick, got)
 		}
@@ -63,7 +66,7 @@ func TestNetworkRatesUseEachInterfacesLastSample(t *testing.T) {
 			var err error
 			ioCountersFunc = func(bool) ([]net.IOCountersStat, error) { return stats, err }
 			stats = []net.IOCountersStat{interfaceStats(primary, 10, 20), interfaceStats(peer, 100, 100)}
-			initial := c.collectNetwork(base)
+			initial := c.collectNetwork(clockAt(base))
 			if len(initial) != 2 || initial[0].RxRateMBs != 0 || initial[1].RxRateMBs != 0 {
 				t.Fatalf("initial sample should establish a baseline: %+v", initial)
 			}
@@ -74,7 +77,7 @@ func TestNetworkRatesUseEachInterfacesLastSample(t *testing.T) {
 			if tc.fail {
 				err = errors.New("synthetic collection error")
 			}
-			middle := c.collectNetwork(base.Add(time.Second))
+			middle := c.collectNetwork(clockAt(base.Add(time.Second)))
 			if tc.fail && len(middle) != 0 {
 				t.Fatalf("failed collection should have no rows: %+v", middle)
 			}
@@ -87,7 +90,7 @@ func TestNetworkRatesUseEachInterfacesLastSample(t *testing.T) {
 			stats = []net.IOCountersStat{interfaceStats(primary, rx, tx), interfaceStats(peer, 104, 106)}
 			stats = append(stats, interfaceStats("en2", 8192, 4096))
 			rates := make(map[string]NetworkStatus)
-			for _, row := range c.collectNetwork(base.Add(2 * time.Second)) {
+			for _, row := range c.collectNetwork(clockAt(base.Add(2 * time.Second))) {
 				rates[row.Name] = row
 			}
 			if len(rates) != 2 {
@@ -100,10 +103,39 @@ func TestNetworkRatesUseEachInterfacesLastSample(t *testing.T) {
 				t.Errorf("returning interface rates = (%g, %g), want (%g, %g)", got.RxRateMBs, got.TxRateMBs, wantRx, wantTx)
 			}
 			stats = []net.IOCountersStat{interfaceStats("en2", 8193, 4098)}
-			next := c.collectNetwork(base.Add(3 * time.Second))
+			next := c.collectNetwork(clockAt(base.Add(3 * time.Second)))
 			if len(next) != 1 || next[0].Name != "en2" || next[0].RxRateMBs != 1 || next[0].TxRateMBs != 2 {
 				t.Fatalf("new interface's second sample = %+v", next)
 			}
 		})
+	}
+}
+
+// The clock must be read after the counters: bytes that arrived while the
+// collection was busy with other work belong to a longer interval.
+func TestRatesUseTheTimeOfTheCounterRead(t *testing.T) {
+	const mib = 1 << 20
+	now := time.Now()
+	clock := func() time.Time { return now }
+	oldNet, oldDisk := ioCountersFunc, diskIOCountersFunc
+	t.Cleanup(func() { ioCountersFunc, diskIOCountersFunc = oldNet, oldDisk })
+	var bytes uint64
+	ioCountersFunc = func(bool) ([]net.IOCountersStat, error) {
+		now, bytes = now.Add(time.Second), bytes+10*mib
+		return []net.IOCountersStat{{Name: "en0", BytesRecv: bytes}}, nil
+	}
+	diskIOCountersFunc = func() (map[string]disk.IOCountersStat, error) {
+		now, bytes = now.Add(time.Second), bytes+10*mib
+		return map[string]disk.IOCountersStat{"disk0": {WriteBytes: bytes}}, nil
+	}
+
+	c := Collector{cachedNetIPs: map[string]string{}, lastNetIPAt: now}
+	c.collectNetwork(clock)
+	if got := c.collectNetwork(clock); len(got) != 1 || got[0].RxRateMBs != 10 {
+		t.Errorf("network rate = %+v, want 10 MiB/s", got)
+	}
+	c.collectDiskIO(clock)
+	if got := c.collectDiskIO(clock); got.WriteRate != 10 {
+		t.Errorf("disk rate = %+v, want 10 MiB/s", got)
 	}
 }

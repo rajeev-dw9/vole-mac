@@ -131,6 +131,11 @@ optimize_task_finish() {
 
     MOLE_OPTIMIZE_RESULT_ACTIONS+=("$action")
     MOLE_OPTIMIZE_RESULT_OUTCOMES+=("$MOLE_OPTIMIZE_TASK_OUTCOME")
+    # For Vole.app, which reads the report: in a dry run opt_msg gives every
+    # message the same icon, so the rows alone do not say what a task would do.
+    if [[ "${MOLE_OPTIMIZE_SHOW_OUTCOME:-0}" == "1" ]]; then
+        printf '  %s outcome: %s\n' "${ICON_LIST:-•}" "$MOLE_OPTIMIZE_TASK_OUTCOME"
+    fi
     MOLE_OPTIMIZE_TASK_ACTIVE=0
     MOLE_OPTIMIZE_TASK_OUTCOME=""
 }

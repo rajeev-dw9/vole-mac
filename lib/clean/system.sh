@@ -278,6 +278,23 @@ _materialize_idleassetsd_temp_dirs() {
         -type d -name "com.apple.idleassetsd" -path "$root/*/*/T/*" -print0 -prune
 }
 
+# One finished row of the System section. A preview has removed nothing, so it
+# gets the preview row the other sections print and no SUCCESS line in the log.
+# Args: label, item count, size in KB (empty when not measured), and the text of
+# the finished row where it differs from the label.
+_system_row() {
+    local label="$1" count="$2" size_kb="$3" done_text="${4:-$1}"
+    if [[ "${DRY_RUN:-false}" == "true" ]]; then
+        local size_text="unknown"
+        [[ -z "$size_kb" ]] || size_text=$(colorize_human_size "$(bytes_to_human_kb "$size_kb")")
+        echo -e "  ${YELLOW}${ICON_DRY_RUN}${NC} $label · ${YELLOW}$(mole_count_label "$count" item), $size_text ${YELLOW}dry${NC}"
+        note_activity
+    else
+        log_success "$done_text"
+    fi
+    [[ -z "$size_kb" ]] || mole_add_cleaned_row "$count" "$size_kb"
+}
+
 clean_deep_system() {
     stop_section_spinner
     # Keep the section bounded as a whole as well as at each inner scan. A
@@ -329,8 +346,7 @@ clean_deep_system() {
         report_system_cleanup_incomplete "System caches" "$cache_status"
     fi
     if [[ $cache_cleaned -eq 1 ]]; then
-        log_success "System caches"
-        mole_add_cleaned_row "$cache_removed" "$cache_removed_kb"
+        _system_row "System caches" "$cache_removed" "$cache_removed_kb"
     fi
     if system_cleanup_budget_reached "$system_cleanup_deadline"; then
         report_system_cleanup_budget_reached
@@ -354,8 +370,7 @@ clean_deep_system() {
         report_system_cleanup_incomplete "System crash reports" "$crash_rc"
     fi
     if [[ $crash_rc -eq 0 && $crash_cleaned -gt 0 ]]; then
-        log_success "System crash reports"
-        mole_add_cleaned_row "$crash_cleaned" "$crash_cleaned_kb"
+        _system_row "System crash reports" "$crash_cleaned" "$crash_cleaned_kb"
     fi
     if system_cleanup_budget_reached "$system_cleanup_deadline"; then
         report_system_cleanup_budget_reached
@@ -384,8 +399,7 @@ clean_deep_system() {
         report_system_cleanup_incomplete "System logs" "$system_logs_status"
     fi
     if [[ $system_logs_cleaned -eq 1 ]]; then
-        log_success "System logs"
-        mole_add_cleaned_row "$system_logs_removed" "$system_logs_removed_kb"
+        _system_row "System logs" "$system_logs_removed" "$system_logs_removed_kb"
     fi
     if system_cleanup_budget_reached "$system_cleanup_deadline"; then
         report_system_cleanup_budget_reached
@@ -446,8 +460,7 @@ clean_deep_system() {
         report_system_cleanup_incomplete "Third-party system logs" "$third_party_logs_status"
     fi
     if [[ $third_party_logs_cleaned -eq 1 ]]; then
-        log_success "Third-party system logs"
-        mole_add_cleaned_row "$third_party_logs_removed" "$third_party_logs_removed_kb"
+        _system_row "Third-party system logs" "$third_party_logs_removed" "$third_party_logs_removed_kb"
     fi
     if system_cleanup_budget_reached "$system_cleanup_deadline"; then
         report_system_cleanup_budget_reached
@@ -574,9 +587,8 @@ clean_deep_system() {
                 return "$installer_remove_rc"
             fi
             if [[ $installer_remove_rc -eq 0 ]]; then
-                log_success "$app_name, $size_human"
+                _system_row "$app_name" 1 "$size_kb" "$app_name, $size_human"
                 installer_cleaned=$((installer_cleaned + 1))
-                mole_add_cleaned_row 1 "$size_kb"
             fi
         fi
     done
@@ -603,7 +615,8 @@ clean_deep_system() {
         report_system_cleanup_incomplete "Browser code signature caches" "$code_sign_scan_rc"
     fi
     if [[ $code_sign_cleaned -gt 0 ]]; then
-        log_success "Browser code signature caches, $code_sign_cleaned items"
+        _system_row "Browser code signature caches" "$code_sign_cleaned" "" \
+            "Browser code signature caches, $code_sign_cleaned items"
     fi
     if system_cleanup_budget_reached "$system_cleanup_deadline"; then
         report_system_cleanup_budget_reached
@@ -658,7 +671,8 @@ clean_deep_system() {
         if [[ $rebuildable_cache_cleaned -eq 1 ]]; then
             rebuildable_cache_label="item"
         fi
-        log_success "Rebuildable system caches, $rebuildable_cache_cleaned $rebuildable_cache_label"
+        _system_row "Rebuildable system caches" "$rebuildable_cache_cleaned" "" \
+            "Rebuildable system caches, $rebuildable_cache_cleaned $rebuildable_cache_label"
     fi
     if [[ $rebuildable_cache_status -ne 0 ]]; then
         report_system_cleanup_incomplete "Rebuildable system caches" "$rebuildable_cache_status"
@@ -739,7 +753,8 @@ clean_deep_system() {
         if [[ $gpu_cache_cleaned -eq 1 ]]; then
             gpu_cache_label="item"
         fi
-        log_success "Accessible rebuildable GPU caches, $gpu_cache_cleaned $gpu_cache_label"
+        _system_row "Accessible rebuildable GPU caches" "$gpu_cache_cleaned" "" \
+            "Accessible rebuildable GPU caches, $gpu_cache_cleaned $gpu_cache_label"
     fi
     if system_cleanup_budget_reached "$system_cleanup_deadline"; then
         report_system_cleanup_budget_reached
@@ -805,8 +820,7 @@ clean_deep_system() {
         report_system_cleanup_incomplete "Stale wallpaper downloads" "$idle_tmp_status"
     fi
     if [[ $idle_tmp_cleaned -gt 0 ]]; then
-        log_success "Stale wallpaper downloads"
-        mole_add_cleaned_row "$idle_tmp_removed" "$idle_tmp_removed_kb"
+        _system_row "Stale wallpaper downloads" "$idle_tmp_removed" "$idle_tmp_removed_kb"
     fi
     if system_cleanup_budget_reached "$system_cleanup_deadline"; then
         report_system_cleanup_budget_reached
@@ -857,8 +871,7 @@ clean_deep_system() {
         report_system_cleanup_incomplete "System diagnostic logs" "$diag_status"
     fi
     if [[ $diag_cleaned -eq 1 ]]; then
-        log_success "System diagnostic logs"
-        mole_add_cleaned_row "$diag_removed" "$diag_removed_kb"
+        _system_row "System diagnostic logs" "$diag_removed" "$diag_removed_kb"
     fi
     if system_cleanup_budget_reached "$system_cleanup_deadline"; then
         report_system_cleanup_budget_reached
@@ -880,8 +893,7 @@ clean_deep_system() {
         report_system_cleanup_incomplete "Power logs" "$power_rc"
     fi
     if [[ $power_rc -eq 0 && $power_cleaned -gt 0 ]]; then
-        log_success "Power logs"
-        mole_add_cleaned_row "$power_cleaned" "$power_cleaned_kb"
+        _system_row "Power logs" "$power_cleaned" "$power_cleaned_kb"
     fi
     if system_cleanup_budget_reached "$system_cleanup_deadline"; then
         report_system_cleanup_budget_reached
@@ -938,8 +950,8 @@ clean_deep_system() {
     local mem_removed_count=${MOLE_SAFE_SUDO_FIND_DELETE_COUNT:-0}
     local mem_removed_kb=${MOLE_SAFE_SUDO_FIND_DELETE_KB:-0}
     if [[ $mem_rc -eq 0 && $mem_removed_count -gt 0 ]]; then
+        mem_cleaned=1
         if [[ "${DRY_RUN:-}" != "true" ]]; then
-            mem_cleaned=1
             # Only attach the pre-scan size when it covered exactly the same
             # completed candidate set as the deletion helper.
             if [[ $stats_rc -eq 0 && $file_count -eq $mem_removed_count ]] &&
@@ -948,10 +960,6 @@ clean_deep_system() {
                 size_human=$(bytes_to_human "$((total_size_kb * 1024))")
                 log_operation "clean" "REMOVED" "$mem_reports_dir" "$mem_removed_count files, $size_human"
             fi
-        elif [[ $stats_rc -eq 0 && $file_count -eq $mem_removed_count ]]; then
-            log_info "[DRY-RUN] Would remove $mem_removed_count old memory exception reports ($total_size_kb KB)"
-        else
-            log_info "[DRY-RUN] Would remove $mem_removed_count old memory exception reports"
         fi
     elif [[ $mem_rc -ne 0 ]]; then
         report_system_cleanup_incomplete "Memory exception reports" "$mem_rc"
@@ -960,8 +968,7 @@ clean_deep_system() {
     fi
     stop_section_spinner
     if [[ $mem_cleaned -eq 1 ]]; then
-        log_success "Memory exception reports"
-        mole_add_cleaned_row "$mem_removed_count" "$mem_removed_kb"
+        _system_row "Memory exception reports" "$mem_removed_count" "$mem_removed_kb"
     fi
     return 0
 }

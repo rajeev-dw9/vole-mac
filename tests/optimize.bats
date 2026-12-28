@@ -421,7 +421,7 @@ execute_optimization fix_broken_configs
 EOF
 
 	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
-	[[ "$output" == *"Repaired 1 corrupted preference files"* ]] || return 1
+	[[ "$output" == *"Deleted 1 unreadable preference file(s)"* ]] || return 1
 	[[ "$output" == *"Removed corrupted preference:"* ]] || return 1
 	[[ "$output" == *"$repaired"* ]] || return 1
 	[[ "$output" != *"$failed"* ]] || return 1
@@ -703,8 +703,6 @@ EOF
 set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/optimize/tasks.sh"
-# Stub whitelist check to always allow.
-should_protect_path() { return 1; }
 # Create a mock quarantine database with entries.
 mkdir -p "$HOME/Library/Preferences"
 local_db="$HOME/Library/Preferences/com.apple.LaunchServices.QuarantineEventsV2"
@@ -715,8 +713,61 @@ execute_optimization quarantine_cleanup
 EOF
 
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Quarantine history cleared"* ]] || return 1
+	[[ "$output" == *"Would clear the quarantine history"* ]] || return 1
 	[[ "$output" == *"2 entries"* ]]
+}
+
+@test "opt_quarantine_cleanup clears the rows and keeps a database the user protects" {
+	command -v sqlite3 > /dev/null || skip "sqlite3 not available"
+	local test_home="$HOME/quarantine-real"
+	mkdir -p "$test_home/Library/Preferences"
+	local db="$test_home/Library/Preferences/com.apple.LaunchServices.QuarantineEventsV2"
+	sqlite3 "$db" "CREATE TABLE LSQuarantineEvent (id TEXT); INSERT INTO LSQuarantineEvent VALUES ('a'), ('b');"
+	run env HOME="$test_home" PROJECT_ROOT="$PROJECT_ROOT" DB="$db" /bin/bash --noprofile --norc <<'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/core/common.sh"
+source "$PROJECT_ROOT/lib/optimize/tasks.sh"
+rows() { printf 'rows=%s\n' "$(sqlite3 "$DB" "SELECT COUNT(*) FROM LSQuarantineEvent;")"; }
+WHITELIST_PATTERNS=("$DB")
+(execute_optimization quarantine_cleanup)
+rows
+WHITELIST_PATTERNS=()
+execute_optimization quarantine_cleanup
+rows
+EOF
+
+	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
+	[[ "$output" == *"is protected"*"rows=2"*"history cleared (2 entries)"*"rows=0"* ]] || { echo "$output"; return 1; }
+}
+
+@test "optimize previews name every saved state and preference file they would delete" {
+	local test_home="$HOME/preview-names" name
+	local states="$test_home/Library/Saved Application State" prefs="$test_home/Library/Preferences"
+	mkdir -p "$states/com.old.One.savedState" "$states/com.old.Kept.savedState" "$prefs"
+	touch -t 202301010000 "$states"/*.savedState
+	touch "$prefs/com.broken.One.plist" "$prefs/com.broken.Kept.plist"
+	for name in 1 0; do
+		run env HOME="$test_home" PROJECT_ROOT="$PROJECT_ROOT" MOLE_DRY_RUN="$name" /bin/bash --noprofile --norc <<'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/core/common.sh"
+source "$PROJECT_ROOT/lib/optimize/maintenance.sh"
+source "$PROJECT_ROOT/lib/optimize/tasks.sh"
+_mole_plutil_lint() { return 1; }
+WHITELIST_PATTERNS=("$HOME/Library/Saved Application State/com.old.Kept.savedState" "$HOME/Library/Preferences/com.broken.Kept.plist")
+execute_optimization saved_state_cleanup
+execute_optimization fix_broken_configs
+EOF
+		[ "$status" -eq 0 ] || { echo "$output"; return 1; }
+		[[ "$output" != *Kept* ]] || { echo "$output"; return 1; }
+		[[ "$name" != 1 ]] || printf '%s\n' "$output" > "$test_home/preview"
+	done
+	local preview
+	preview=$(cat "$test_home/preview")
+	[[ "$preview" == *"Would delete 1 saved state(s) older than 30 days"*"      ~/Library/Saved Application State/com.old.One.savedState"* ]] || { echo "$preview"; return 1; }
+	[[ "$preview" == *"Would delete 1 unreadable preference file(s)"*"      ~/Library/Preferences/com.broken.One.plist"* ]] || { echo "$preview"; return 1; }
+	[[ "$output" == *"Deleted 1 saved state(s) older than 30 days"*"Deleted 1 unreadable preference file(s)"* ]] || { echo "$output"; return 1; }
+	[ ! -e "$states/com.old.One.savedState" ] && [ ! -e "$prefs/com.broken.One.plist" ]
+	[ -d "$states/com.old.Kept.savedState" ] && [ -f "$prefs/com.broken.Kept.plist" ]
 }
 
 @test "opt_quarantine_cleanup skips when sqlite3 unavailable" {
@@ -2053,10 +2104,36 @@ EOF
 	[[ "$output" != *"UNEXPECTED_CACHE"* ]]
 }
 
+@test "optimize keeps the paths in the clean whitelist beside its own list" {
+	local test_home="$HOME/optimize-protected"
+	mkdir -p "$test_home/.config/vole" "$test_home/Library/Saved Application State/com.kept.savedState" \
+		"$test_home/Library/Saved Application State/com.old.savedState"
+	printf '~/Library/Saved Application State/com.kept.savedState\n' > "$test_home/.config/vole/whitelist"
+	printf '~/Images/kept.dmg\ncache_refresh\n' > "$test_home/.config/vole/whitelist_optimize"
+	touch -t 202001010000 "$test_home/Library/Saved Application State/"*
+	run env HOME="$test_home" PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc <<'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/core/common.sh"
+source "$PROJECT_ROOT/lib/optimize/tasks.sh"
+source "$PROJECT_ROOT/lib/manage/whitelist.sh"
+load_optimize_whitelists
+is_path_whitelisted "$HOME/Images/kept.dmg" && echo "own list kept"
+is_whitelisted cache_refresh && echo "task off"
+echo "tasks=${#CURRENT_WHITELIST_PATTERNS[@]}"
+optimize_outcomes_reset
+execute_optimization saved_state_cleanup
+ls "$HOME/Library/Saved Application State"
+EOF
+
+	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
+	[[ "$output" == *"own list kept"*"task off"*"tasks=2"*"com.kept.savedState"* ]] || { echo "$output"; return 1; }
+	[[ "$output" != *"com.old.savedState"* ]] || { echo "$output"; return 1; }
+}
+
 @test "optimize whitelist is loaded before system health checks" {
 	run env PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc <<'EOF'
 set -euo pipefail
-load_line=$(awk '/load_whitelist "optimize"/ { print NR; exit }' "$PROJECT_ROOT/bin/optimize.sh")
+load_line=$(awk '/load_optimize_whitelists/ { print NR; exit }' "$PROJECT_ROOT/bin/optimize.sh")
 health_line=$(awk '/^[[:space:]]*show_system_health / { print NR; exit }' "$PROJECT_ROOT/bin/optimize.sh")
 if [[ "$load_line" -lt "$health_line" ]]; then
     echo "ordered"

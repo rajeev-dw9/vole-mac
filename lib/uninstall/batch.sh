@@ -469,7 +469,7 @@ bootout_login_item_helpers() {
             bootout "gui/$uid/$helper_id" > /dev/null 2>&1 || bootout_rc=$?
         mole_rc_timeout_or_signal "$bootout_rc" && return "$bootout_rc"
         if [[ $bootout_rc -eq 0 ]]; then
-            log_operation "${MOLE_CURRENT_COMMAND:-uninstall}" "REMOVED" \
+            log_operation "${MOLE_CURRENT_COMMAND:-uninstall}" "STOPPED" \
                 "gui/$uid/$helper_id" "launchctl bootout"
         fi
     done <<< "$helper_ids"
@@ -534,7 +534,7 @@ unload_launch_plist() {
     fi
     mole_rc_timeout_or_signal "$unload_rc" && return "$unload_rc"
     if [[ $unload_rc -eq 0 ]]; then
-        log_operation "${MOLE_CURRENT_COMMAND:-uninstall}" "REMOVED" "$plist" "launchctl unload"
+        log_operation "${MOLE_CURRENT_COMMAND:-uninstall}" "STOPPED" "$plist" "launchctl unload"
     fi
     return 0
 }
@@ -880,6 +880,7 @@ remove_file_list() {
     _MOLE_TRASH_BATCH_SNAPSHOT_TARGET_IDS=()
 
     while IFS= read -r file; do
+        _mole_removal_interrupted && return 130
         [[ -n "$file" && -e "$file" ]] || continue
 
         local validation_rc=0
@@ -1026,6 +1027,7 @@ remove_file_list() {
                 _bsize="unknown"
                 _mole_delete_log "trash" "$_bsize" "ok" "$_bp"
                 log_operation "${MOLE_CURRENT_COMMAND:-uninstall}" "TRASHED" "$_bp" "batch"
+                _mole_count_removed
                 count=$((count + 1))
             done
         fi
@@ -1040,6 +1042,7 @@ remove_file_list() {
     if [[ ${#fallback_paths[@]} -gt 0 ]]; then
         local fb
         for fb in "${fallback_paths[@]}"; do
+            _mole_removal_interrupted && return 130
             # mole_delete routes through Trash when MOLE_DELETE_MODE=trash
             # (uninstall default) and only uses safe_* permanent removal when
             # the caller explicitly selected permanent mode. See #723.
@@ -2781,7 +2784,7 @@ _batch_preview_and_confirm() {
                 return 4
             fi
             log_error "Uninstall confirmation needs an interactive terminal; no apps were removed."
-            log_info "Run vole uninstall from an interactive terminal, or use vole uninstall --list to inspect apps"
+            log_info "Run $(mole_cli_name) uninstall from an interactive terminal, or use $(mole_cli_name) uninstall --list to inspect apps"
             return 3
         fi
 
@@ -2799,7 +2802,7 @@ _batch_preview_and_confirm() {
             else
                 echo ""
                 log_error "Could not read the uninstall confirmation; no apps were removed."
-                log_info "Run vole uninstall from an interactive terminal; nothing was changed"
+                log_info "Run $(mole_cli_name) uninstall from an interactive terminal; nothing was changed"
                 return 3
             fi
         fi
@@ -2871,6 +2874,7 @@ _batch_preview_and_confirm() {
 _batch_execute_removals() {
     local current_index=0
     for detail in "${app_details[@]}"; do
+        _mole_removal_interrupted && return 130
         current_index=$((current_index + 1))
         IFS='|' read -r app_name app_path bundle_id total_kb encoded_files encoded_system_files has_sensitive_data needs_sudo is_brew_cask cask_name encoded_diag_system encoded_review_system encoded_login_item_helpers sibling_guard expected_app_identity original_bundle_id encoded_live_sibling_fingerprint expected_info_identity expected_selector <<< "$detail"
         local related_files=$(decode_file_list "$encoded_files" "$app_name")
@@ -3051,6 +3055,7 @@ _batch_execute_removals() {
             debug_log "Skipping process termination for $app_name: identifiers are shared with a surviving install"
         fi
 
+        _mole_removal_interrupted && return 130
         _batch_exec_stage="app removal"
         # Keep the spinner alive through the heavy work. For large apps the
         # main bundle delete alone can take many seconds; for apps with
@@ -3096,6 +3101,9 @@ _batch_execute_removals() {
                     "nozap" || brew_uninstall_rc=$?
                 if [[ $brew_uninstall_rc -eq 0 ]]; then
                     used_brew_successfully=true
+                    # Homebrew deletes for good, so not all of this run is in the Trash.
+                    _mole_count_removed
+                    stopped_verb="removed"
                 elif mole_rc_timeout_or_signal "$brew_uninstall_rc"; then
                     return "$brew_uninstall_rc"
                 else
@@ -3218,6 +3226,9 @@ _batch_execute_removals() {
                 fi
             fi
         fi
+
+        # An interrupted app removal can come back without a failure status.
+        _mole_removal_interrupted && return 130
 
         # Remove related files if app removal succeeded.
         _batch_exec_stage="leftover removal"
@@ -3752,11 +3763,11 @@ batch_uninstall_applications() {
         local brew_failure=""
         if [[ "$_batch_scan_stage" == "Homebrew ownership check" ]] &&
             brew_failure=$(_mole_brew_failure_line 2> /dev/null); then
-            log_info "Homebrew itself failed: $brew_failure; fix Homebrew, then retry vole uninstall"
+            log_info "Homebrew itself failed: $brew_failure; fix Homebrew, then retry $(mole_cli_name) uninstall"
         elif [[ "$_batch_scan_stage" == "Homebrew ownership check" ]]; then
-            log_info "'$_batch_scan_app_name' matches a Homebrew cask brew cannot read; run brew info --cask <cask>, fix or untap it, then retry vole uninstall --debug"
+            log_info "'$_batch_scan_app_name' matches a Homebrew cask brew cannot read; run brew info --cask <cask>, fix or untap it, then retry $(mole_cli_name) uninstall --debug"
         else
-            log_info "Run vole uninstall --debug to see which scan failed"
+            log_info "Run $(mole_cli_name) uninstall --debug to see which scan failed"
         fi
         return 1
     fi
@@ -3815,9 +3826,18 @@ batch_uninstall_applications() {
     local _batch_exec_app_name=""
     local _batch_exec_stage=""
     local _execute_rc=0
+    _MOLE_REMOVED_ITEMS=0
+    local stopped_verb="removed"
+    [[ "${MOLE_DELETE_MODE:-permanent}" != "trash" ]] || stopped_verb="moved to the Trash"
     _batch_execute_removals || _execute_rc=$?
     if [[ $_batch_interrupted -eq 1 ]]; then
         _abort_uninstall_batch
+        if ! is_uninstall_dry_run; then
+            # This run has no summary, and what is gone is gone: say how much.
+            _mole_log_interrupted_removal
+            files_cleaned=$_MOLE_REMOVED_ITEMS
+            mole_report_stopped_run "Uninstall stopped" "$_MOLE_REMOVED_ITEMS" 0 "$stopped_verb"
+        fi
         return 130
     fi
     # A signal already echoed through the INT/TERM trap. Anything else must
@@ -3832,7 +3852,7 @@ batch_uninstall_applications() {
         else
             log_error "Uninstall stopped at ${_batch_exec_app_name} during ${_batch_exec_stage} (exit ${_execute_rc}); apps after it were not touched"
         fi
-        log_info "Run vole uninstall --debug to see which step failed"
+        log_info "Run $(mole_cli_name) uninstall --debug to see which step failed"
         return 1
     fi
 

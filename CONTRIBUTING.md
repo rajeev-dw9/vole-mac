@@ -4,7 +4,7 @@ Vole for macOS is a fork of [Mole CLI (macOS)](https://github.com/tw93/Mole). Re
 
 ## Requirements
 
-- macOS 12 or newer, on Intel or Apple Silicon
+- macOS 13 or newer, on Intel or Apple Silicon
 - The stock macOS Bash 3.2; the engine must keep working there, so no Bash 4 syntax (associative arrays, `${var,,}`, `mapfile`, `&>>`, `|&`, negative array indexes)
 - Go 1.26+ to build the `vole status` and `vole analyze` helpers
 - `brew install shfmt shellcheck bats-core golangci-lint coreutils parallel fd` for the checks and tests

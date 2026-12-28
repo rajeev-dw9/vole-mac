@@ -1,0 +1,954 @@
+#!/bin/bash
+# Fake Vole engine for voleapp's tests and for development on Linux.
+#
+# Only parts of the macOS engine run on Linux, so this script prints canned
+# output for each subcommand the app uses. Every sample is modelled on the
+# engine source; the comment above each block names where the shape comes
+# from. It changes nothing on the computer. It writes one file, the dry-run
+# list, and only inside a HOME that contains the marker `.vole-fake-home`.
+#
+# Optional settings, read from "$HOME/.vole-fake-home" (key=value per line):
+#   delay=0.4        sleep this long between sections (to watch progress)
+#   fail=clean       make that subcommand exit 1 with a message on stderr
+#   hang=optimize    make that subcommand sleep until it is killed
+#   empty=1          print the "nothing found" variants
+#   args=1           append each command line to "$HOME/.vole-fake-args"
+#   cut=clean        make that dry run end the way the engine's does when it
+#                    cannot finish: clean stops at a step that timed out,
+#                    optimize cannot read the system, purge and installer
+#                    cannot scan
+#   die=clean        make clean or optimize vanish in the middle of its report
+#   taskfail=1       optimize: one task fails inside a complete report
+
+set -u
+
+VERSION="2.0.0"
+VERSION_NAME="Birch"
+ENGINE_BASE="Mole CLI 1.77.0"
+
+marker="${HOME:-/nonexistent}/.vole-fake-home"
+setting() {
+    [[ -f "$marker" ]] || return 0
+    sed -n "s/^$1=//p" "$marker" | head -1
+}
+DELAY="$(setting delay)"
+FAIL="$(setting fail)"
+HANG="$(setting hang)"
+EMPTY="$(setting empty)"
+CUT="$(setting cut)"
+DIE="$(setting die)"
+TASKFAIL="$(setting taskfail)"
+
+pause() {
+    [[ -n "$DELAY" ]] && sleep "$DELAY"
+    return 0
+}
+
+if [[ -n "$(setting args)" ]]; then
+    echo "$*" >> "$HOME/.vole-fake-args"
+fi
+
+cmd="${1:-}"
+[[ $# -gt 0 ]] && shift
+
+if [[ -n "$FAIL" && "$FAIL" == "$cmd" ]]; then
+    echo "fake engine: simulated failure in $cmd" >&2
+    exit 1
+fi
+if [[ -n "$HANG" && "$HANG" == "$cmd" ]]; then
+    echo "fake engine: hanging in $cmd"
+    # Stay in the foreground of this shell so a group signal ends it.
+    while :; do sleep 1; done
+fi
+
+has_flag() {
+    local want="$1"
+    shift
+    local a
+    for a in "$@"; do
+        [[ "$a" == "--" ]] && return 1
+        [[ "$a" == "$want" ]] && return 0
+    done
+    return 1
+}
+
+# The app only ever runs previews itself. Anything that would change the
+# system is handed to Terminal, so reaching here without --dry-run is a bug.
+require_dry_run() {
+    if ! has_flag --dry-run "$@" && ! has_flag -n "$@"; then
+        echo "fake engine: refusing '$cmd' without --dry-run (the app must never run it)" >&2
+        exit 64
+    fi
+}
+
+# The header every dry run of clean writes, also when it finds nothing.
+write_list_header() {
+    [[ -f "$marker" ]] || return 0
+    mkdir -p "$HOME/.config/vole"
+    cat > "$HOME/.config/vole/clean-list.txt" << EOF
+# Vole Cleanup Preview - $(date '+%Y-%m-%d %H:%M:%S')
+#
+# How to protect files:
+# 1. Run vole clean --whitelist and press Enter to save your selections
+# 2. Append paths below to ~/.config/vole/whitelist, one per line
+# A saved file replaces optional defaults; built-in safety protections still apply.
+#
+# Example:
+#   /Users/*/Library/Caches/com.example.app
+#
+
+EOF
+}
+
+divider="======================================================================"
+
+case "$cmd" in
+    # ------------------------------------------------------------------
+    # vole clean --dry-run
+    # Shapes: bin/clean.sh start_cleanup (title, "Dry Run Mode" line, sudo
+    # note), perform_cleanup (arch | free space, whitelist, Full Disk Access
+    # hint, only on a terminal), start_section ("➤ name" after a blank line;
+    # the names are CLEAN_SECTION_NAMES), _safe_clean_impl
+    # ("  ○ label · N items, SIZE dry"), end_section ("  ✓ Nothing to
+    # clean"), print_summary_block in lib/core/log.sh (70 "=" dividers).
+    # Row wordings are real ones from lib/clean/*.sh and tests/clean_*.bats.
+    # ------------------------------------------------------------------
+    clean)
+        require_dry_run "$@"
+        if [[ -n "$EMPTY" ]]; then
+            write_list_header
+            cat << EOF
+
+Clean Your Mac
+
+Dry Run Mode, Preview only, no deletions
+
+◎ System caches need sudo, run sudo -v && vole clean --dry-run for full preview
+
+⚙ Apple Silicon | Free space: 182.40GB
+
+➤ User essentials
+  ✓ Nothing to clean
+
+$divider
+Dry run complete - no changes made
+No significant reclaimable space detected, system already clean.
+Free space: 182.40GB
+$divider
+EOF
+            exit 0
+        fi
+        cat << 'EOF'
+
+Clean Your Mac
+
+Dry Run Mode, Preview only, no deletions
+
+◎ System caches need sudo, run sudo -v && vole clean --dry-run for full preview
+
+⚙ Apple Silicon | Free space: 182.40GB
+⚙ Whitelist: 14 core patterns active
+EOF
+        pause
+        cat << 'EOF'
+
+➤ User essentials
+  ○ User app cache · 214 items, 2.31GB dry
+  ○ User app logs · 37 items, 148.2MB dry
+  ○ Trash · would empty, 12 items
+  ○ Safari incomplete downloads · 200.0MB dry
+  ○ Chrome incomplete downloads · 100.5MB dry
+  ○ Partial incomplete downloads · 10.0MB dry
+  ◎ Mail Downloads · skipped (sizing unavailable)
+EOF
+        pause
+        cat << 'EOF'
+
+➤ App caches
+  ✓ Nothing to clean
+EOF
+        pause
+        cat << 'EOF'
+
+➤ Browsers
+  ○ Safari cache · 412.7MB dry
+  ○ Chrome profile caches · 6 items, 890.3MB dry
+  ◎ Chrome old versions · skipped (process state unknown)
+  ◎ Firefox caches · skipped (process state unknown)
+EOF
+        pause
+        if [[ "$DIE" == "$cmd" ]]; then
+            kill -KILL $$
+        fi
+        if [[ "$CUT" == "$cmd" ]]; then
+            cat << EOF
+
+$divider
+Dry run cancelled
+◎ Cancelled: clean_browsers timed out (exit 124). Remaining cleanup was skipped.
+Potential space: 4.07GB+ · 271 items
+$divider
+
+EOF
+            exit 124
+        fi
+        cat << 'EOF'
+
+➤ Cloud & Office
+  ◎ Dropbox cache · skipped (process state unknown)
+  ○ Microsoft Word cache · 18.4MB dry
+EOF
+        pause
+        cat << 'EOF'
+
+➤ Developer tools
+  ○ npm cache · 1.84GB dry
+  ○ Go build cache · would clean
+  ○ Homebrew cleanup · would free 411.6MB
+    openjdk 26.0.2.1 · 397.6MB
+    ~/Library/Caches/Homebrew/bootsnap/d2fe · 14MB
+  ○ Docker build cache and dangling images · would prune dangling images
+  ○ Flutter build cache · shop · 3 items, 96.2MB dry
+  ○ Python bytecode cache · ~/www · 9 dirs, 12.5MB dry, 2 skipped
+  ○ Xcode DerivedData · 1 project, 640.0MB dry
+  ○ Xcode unavailable simulators · would clean 2, 1.10GB
+  ○ conda index/tarball/log caches · would skip (whitelist)
+  ✓ GitHub CLI cache · skipped (whitelist)
+  ⊙ Homebrew unused dependencies · 5 formulae · remove with brew autoremove
+  ⊙ Codex runtimes · manual review (1024KB)
+  ◎ Gradle caches · skipped (process state unknown)
+EOF
+        pause
+        cat << 'EOF'
+
+➤ Apps & utilities
+  ○ Slack cache · 4 items, 502.9MB dry
+  ○ Notion Service Worker, would clean 35.0MB, 3 protected
+  ○ Notion cache · 77.0MB dry
+  ◎ Obsidian web cache · stopped (process state unknown)
+EOF
+        pause
+        cat << 'EOF'
+
+➤ Virtualization
+  ○ Tart caches · would prune items older than 30 days (3.20GB)
+EOF
+        pause
+        cat << 'EOF'
+
+➤ Application Support
+  ○ Application Support logs/caches · at least 118.3MB dry
+EOF
+        pause
+        cat << 'EOF'
+
+➤ App leftovers
+  ○ Would clean 9 items, about 233.1MB
+  ○ Orphaned app container stubs, 4 stubs dry
+  ◎ Stale login item · LaunchAgent · program missing: /Applications/Old.app · review before removing
+EOF
+        pause
+        cat << 'EOF'
+
+➤ Apple Silicon updates
+  ✓ Nothing to clean
+
+➤ Device backups & firmware
+  ○ Cached device firmware · 1 files, 6.40GB dry
+EOF
+        pause
+        cat << 'EOF'
+
+➤ Time Machine
+  ! Time Machine cleanup · skipped (backup in progress)
+EOF
+        pause
+        cat << 'EOF'
+
+➤ Large files
+  ⊙ OrbStack container data · 4.00GB
+  ⊙ Xcode Archives · 12.60GB
+EOF
+        pause
+        cat << 'EOF'
+
+➤ Project artifacts
+  ⊙ Build artifacts · 14 dirs, 6.40GB · vole purge
+EOF
+        # The detailed list: bin/clean.sh write_clean_preview_header and
+        # render_clean_preview_from_ledger ("=== Section ===", then
+        # "path  # SIZE, N items", then a commented summary).
+        if [[ -f "$marker" ]]; then
+            write_list_header
+            cat >> "$HOME/.config/vole/clean-list.txt" << EOF
+
+=== User essentials ===
+$HOME/Library/Caches/com.example.editor  # 1.20GB, 120 items
+$HOME/Library/Caches/com.example.player  # 1.11GB, 94 items
+$HOME/Library/Logs/DiagnosticReports  # 148.2MB, 37 items
+$HOME/.Trash/old-archive.zip  # 1.02GB
+$HOME/Downloads/video.mp4.crdownload  # size unknown
+
+=== Browsers ===
+$HOME/Library/Caches/com.apple.Safari  # 412.7MB
+$HOME/Library/Caches/Google/Chrome/Default/Cache  # 890.3MB, 6 items
+
+=== Developer tools ===
+$HOME/.npm/_cacache  # 1.84GB
+$HOME/Code/shop/.dart_tool  # 96.2MB, 3 items, counted under $HOME/Code/shop
+
+# ============================================
+# Summary
+# ============================================
+# Potential cleanup: 15.56GB+
+# Items: 331
+# Categories: 6
+EOF
+        fi
+        cat << EOF
+
+$divider
+Dry run complete - no changes made
+Potential space: 15.56GB+ · 331 items
+Detailed file list: ${HOME:-~}/.config/vole/clean-list.txt
+Skipped in this preview · Chrome, Firefox, Dropbox
+$divider
+
+EOF
+        ;;
+
+    # ------------------------------------------------------------------
+    # vole optimize --dry-run
+    # Shapes: bin/optimize.sh print_header, the "DRY RUN MODE" line,
+    # show_system_health ("⚙ System  a/b GB RAM | c/d GB Disk | Uptime Nd"),
+    # announce_action ("➤ name", blank line between tasks),
+    # show_optimization_summary. Task names: lib/optimize/catalog.sh. Row
+    # wordings: opt_msg and warning lines in lib/optimize/tasks.sh,
+    # diagnostics rows ("  • ...") in lib/optimize/diagnostics.sh. In a dry
+    # run opt_msg marks every message with "○", healthy and skipped ones too;
+    # the "• outcome:" row (lib/optimize/outcomes.sh, only when
+    # MOLE_OPTIMIZE_SHOW_OUTCOME=1) says what the task would really do.
+    # ------------------------------------------------------------------
+    optimize)
+        require_dry_run "$@"
+        optimize_rows() {
+            if [[ "${MOLE_OPTIMIZE_SHOW_OUTCOME:-0}" == "1" ]]; then
+                cat
+            else
+                grep -v '^  • outcome: '
+            fi
+        }
+        cat << 'EOF'
+
+Optimize
+○ DRY RUN MODE, No files will be modified
+
+EOF
+        if [[ "$CUT" == "$cmd" ]]; then
+            echo ""
+            echo "☻ Failed to collect system health data" >&2
+            exit 1
+        fi
+        cat << 'EOF'
+⚙ System  18/32 GB RAM | 616/926 GB Disk | Uptime 6d
+  • Gatekeeper status: assessments enabled
+EOF
+        if [[ -n "$EMPTY" ]]; then
+            for name in "Finder Cache Refresh" "App State Cleanup" "Broken Config Repair" "Network Cache Refresh" \
+                "Database Optimization" "Prevent Finder .DS_Store" "Legacy Overrides" "Network Stack Refresh" \
+                "Permission Repair" "Spotlight Optimization" "Spotlight Orphan Rules" "Periodic Maintenance" \
+                "Shared File Lists" "Disk Health" "Login Items" "Quarantine Database Cleanup" \
+                "Launch Agents Cleanup" "Notifications" "Usage Data"; do
+                printf '\n➤ %s\n  ○ Already optimal\n  • outcome: unchanged\n' "$name" | optimize_rows
+            done
+            cat << EOF
+
+$divider
+Dry Run Complete, No Changes Made
+Would apply 0 optimizations
+19 unchanged
+Run without --dry-run to apply these changes
+$divider
+
+EOF
+            exit 0
+        fi
+        optimize_rows << 'EOF'
+
+➤ Finder Cache Refresh
+  ○ QuickLook thumbnails refreshed
+  ○ Icon services cache rebuilt
+  • outcome: applied
+EOF
+        pause
+        optimize_rows << 'EOF'
+
+➤ App State Cleanup
+  ○ App saved states optimized
+  • outcome: applied
+EOF
+        pause
+        optimize_rows << 'EOF'
+
+➤ Broken Config Repair
+  ○ All preference files valid
+  • outcome: unchanged
+EOF
+        [[ "$DIE" == "$cmd" ]] && kill -KILL $$
+        pause
+        optimize_rows << 'EOF'
+
+➤ Network Cache Refresh
+  ○ DNS cache refresh skipped, active VPN detected
+  • outcome: skipped
+EOF
+        pause
+        optimize_rows << 'EOF'
+
+➤ Database Optimization
+  ◎ Close these apps before database optimization: Mail
+  • outcome: skipped
+EOF
+        pause
+        optimize_rows << 'EOF'
+
+➤ Prevent Finder .DS_Store
+  ○ .DS_Store prevention already enabled on network & USB volumes
+  • outcome: unchanged
+
+➤ Legacy Overrides
+  ○ No legacy App Nap or disk-image overrides found
+  • outcome: unchanged
+
+➤ Network Stack Refresh
+  ○ Network stack refresh skipped, active VPN detected
+  • outcome: skipped
+
+➤ Permission Repair
+  ○ User directory permissions already optimal
+  • outcome: unchanged
+EOF
+        pause
+        optimize_rows << 'EOF'
+
+➤ Spotlight Optimization
+  ○ Spotlight index already optimal
+  • outcome: unchanged
+
+➤ Spotlight Orphan Rules
+  ○ Would remove 2 orphan Spotlight rule(s)
+  • outcome: applied
+EOF
+        pause
+        optimize_rows << 'EOF'
+
+➤ Periodic Maintenance
+  ○ Periodic maintenance skipped (not available on this macOS version)
+  • outcome: unavailable
+
+➤ Shared File Lists
+  ○ Shared file lists all healthy
+  • outcome: unchanged
+EOF
+        pause
+        optimize_rows << 'EOF'
+
+➤ Disk Health
+  ○ Disk verify skipped
+  • outcome: skipped
+EOF
+        pause
+        optimize_rows << 'EOF'
+
+➤ Login Items
+  ◎ Broken login item: Confirmed Missing (app not found)
+  ◎ 1 broken login item(s) · remove via System Settings > General > Login Items
+  • outcome: attention
+EOF
+        pause
+        optimize_rows << 'EOF'
+
+➤ Quarantine Database Cleanup
+  ○ Quarantine history cleared (214 entries)
+  • outcome: applied
+
+➤ Launch Agents Cleanup
+  ◎ Launch Agent com.test.broken: program missing at /nonexistent/binary
+  ◎ 1 Launch Agent(s) point at a missing program · left in ~/Library/LaunchAgents
+  • outcome: attention
+EOF
+        pause
+        optimize_rows << 'EOF'
+
+➤ Notifications
+  - Notification Center database unavailable (no supported path)
+  • outcome: unavailable
+
+➤ Usage Data
+EOF
+        # One failed eligible task makes the exit code 1; the report is whole.
+        if [[ -n "$TASKFAIL" ]]; then
+            counts="6 unchanged | 4 skipped | 2 unavailable | 2 need attention | 1 failed"
+            rc=1
+            optimize_rows << 'EOF'
+  ◎ Failed to inspect Knowledge database size
+  • outcome: failed
+EOF
+        else
+            counts="7 unchanged | 4 skipped | 2 unavailable | 2 need attention"
+            rc=0
+            optimize_rows << 'EOF'
+  ○ Knowledge database not found
+  • outcome: unchanged
+EOF
+        fi
+        cat << EOF
+
+$divider
+Dry Run Complete, No Changes Made
+Would apply 4 optimizations
+$counts
+Run without --dry-run to apply these changes
+$divider
+
+EOF
+        exit "$rc"
+        ;;
+
+    # ------------------------------------------------------------------
+    # vole purge --dry-run
+    # Shapes: bin/purge.sh (title when stdout is not a terminal, summary
+    # "Would free approximately: X | Items: N | Free: Y") and
+    # lib/clean/project.sh clean_project_artifacts ("✓ [DRY RUN] path, SIZE",
+    # "◎ Skipped path (reason)", "No items selected"; "◎ Could not measure
+    # path; skipped" on stderr). Without a terminal the engine selects every
+    # artifact that is not recent. Anything it had to keep makes the run
+    # "incomplete", exit 1.
+    # ------------------------------------------------------------------
+    purge)
+        require_dry_run "$@"
+        echo "○ DRY RUN MODE, No project artifacts will be removed"
+        echo ""
+        echo "Purge Project Artifacts"
+        pause
+        if [[ "$CUT" == "$cmd" ]]; then
+            cat << 'EOF'
+
+◎ Skipped 2 project scan roots because scanning did not complete:
+  ~/Projects (status 124)
+  ~/www (status 1)
+Re-run with 'vole purge --debug' to inspect the scan failure.
+
+EOF
+            exit 1
+        fi
+        if [[ -n "$EMPTY" ]]; then
+            echo ""
+            echo "✓ No old project artifacts to clean"
+            echo ""
+            exit 0
+        fi
+        echo "◎ Could not measure ~/www/test-project/node_modules; skipped" >&2
+        cat << EOF
+
+✓ [DRY RUN] ~/www/shop/node_modules, 412.6MB
+✓ [DRY RUN] ~/www/shop/.next, 88.1MB
+✓ [DRY RUN] ~/dev/api/target, 1.82GB
+✓ [DRY RUN] ~/dev/tools/.venv, 240.0MB
+✓ [DRY RUN] ~/Projects/ios-app/DerivedData, 3.10GB
+◎ Skipped ~/www/busy/dist (in use; stop what has it open, then run purge again)
+
+$divider
+Dry run incomplete - no changes made
+Would free approximately: 5.66GB | Items: 5 | Free: 182.40GB
+Some artifacts were skipped or could not be processed.
+$divider
+
+EOF
+        exit 1
+        ;;
+
+    # ------------------------------------------------------------------
+    # vole installer --dry-run
+    # Shapes: bin/installer.sh main ("○ DRY RUN MODE, No installer files will
+    # be removed"), perform_installers without a terminal (one "  row" per
+    # file, then stop: "name  SIZE | source", printf "%-40s %8s | %s", the
+    # name never cut), "✓ No installer files to clean". Both end
+    # with status 0 (perform_installers returns 2, which main does not pass
+    # on); a scan that failed ends with 1 and says so on stderr only.
+    # ------------------------------------------------------------------
+    installer)
+        require_dry_run "$@"
+        echo "○ DRY RUN MODE, No installer files will be removed"
+        echo ""
+        pause
+        if [[ "$CUT" == "$cmd" ]]; then
+            echo ""
+            echo "Installer scan incomplete; no files selected (~/Downloads)" >&2
+            echo "Check that the scan locations are readable and responsive, then retry vole installer." >&2
+            exit 1
+        fi
+        if [[ -n "$EMPTY" ]]; then
+            echo ""
+            echo "✓ No installer files to clean"
+            echo ""
+            exit 0
+        fi
+        printf '  %-40s %8s | %s\n' "Xcode_16.2.xip" "2.94GB" "Downloads"
+        printf '  %-40s %8s | %s\n' "Docker Desktop Installer 4.30.0 (Apple Silicon).dmg" "612.4MB" "Downloads"
+        printf '  %-40s %8s | %s\n' "My App Installer.dmg" "182.4MB" "Desktop"
+        printf '  %-40s %8s | %s\n' "App-v1.2.3_beta.pkg" "48.0MB" "Documents"
+        printf '  %-40s %8s | %s\n' "installer.zip" "9.5MB" "Homebrew"
+        echo ""
+        exit 0
+        ;;
+
+    # ------------------------------------------------------------------
+    # vole uninstall --list   (JSON when stdout is not a terminal)
+    # Shape: bin/uninstall.sh uninstall_list_apps: an array of
+    # {"name","bundle_id","source","uninstall_name","path","size"}; size is a
+    # display string; source is "App" or "Homebrew" (then uninstall_name is
+    # the cask).
+    # ------------------------------------------------------------------
+    uninstall)
+        if ! has_flag --list "$@"; then
+            echo "fake engine: refusing 'uninstall' without --list (the app must never run it)" >&2
+            exit 64
+        fi
+        if [[ -n "$EMPTY" ]]; then
+            # scan_applications in bin/uninstall.sh
+            echo "No applications found to uninstall." >&2
+            exit 1
+        fi
+        cat << 'EOF'
+[
+  {"name": "Xcode", "bundle_id": "com.apple.dt.Xcode", "source": "App", "uninstall_name": "Xcode", "path": "/Applications/Xcode.app", "size": "12.41GB"},
+  {"name": "Docker", "bundle_id": "com.docker.docker", "source": "Homebrew", "uninstall_name": "docker", "path": "/Applications/Docker.app", "size": "2.06GB"},
+  {"name": "Google Chrome", "bundle_id": "com.google.Chrome", "source": "App", "uninstall_name": "Google Chrome", "path": "/Applications/Google Chrome.app", "size": "1.21GB"},
+  {"name": "Slack", "bundle_id": "com.tinyspeck.slackmacgap", "source": "App", "uninstall_name": "Slack", "path": "/Applications/Slack.app", "size": "498.3MB"},
+  {"name": "Visual Studio Code", "bundle_id": "com.microsoft.VSCode", "source": "Homebrew", "uninstall_name": "visual-studio-code", "path": "/Applications/Visual Studio Code.app", "size": "612.0MB"},
+  {"name": "Rock \"n\" Roll's $(app)", "bundle_id": "com.example.quotes", "source": "App", "uninstall_name": "Rock \"n\" Roll's $(app)", "path": "/Applications/Rock \"n\" Roll's $(app).app", "size": "3.2MB"},
+  {"name": "Vole", "bundle_id": "io.github.vole.Vole", "source": "App", "uninstall_name": "Vole", "path": "/Applications/Vole.app", "size": "24.8MB"},
+  {"name": "The Unarchiver", "bundle_id": "cx.c3.theunarchiver", "source": "App", "uninstall_name": "The Unarchiver", "path": "/Applications/The Unarchiver.app", "size": "16.9MB"},
+  {"name": "网易云音乐", "bundle_id": "com.netease.163music", "source": "App", "uninstall_name": "网易云音乐", "path": "/Applications/NeteaseMusic.app", "size": "214.7MB"}
+]
+EOF
+        ;;
+
+    # ------------------------------------------------------------------
+    # vole analyze --json [-- PATH]
+    # Shape: cmd/analyze/json.go jsonOutput / jsonEntry / jsonFileEntry.
+    # Without a path it is the overview (overview=true, "insight" rows).
+    # With a path the fake measures the real folder with du so drilling down
+    # works during development.
+    # ------------------------------------------------------------------
+    analyze)
+        target=""
+        seen_dd=0
+        for a in "$@"; do
+            if [[ $seen_dd -eq 1 ]]; then
+                target="$a"
+            elif [[ "$a" == "--" ]]; then
+                seen_dd=1
+            elif [[ "$a" != -* ]]; then
+                target="$a"
+            fi
+        done
+        if ! has_flag --json "$@"; then
+            echo "fake engine: analyze needs --json" >&2
+            exit 64
+        fi
+        pause
+        jesc() {
+            local s="$1"
+            s="${s//\\/\\\\}"
+            s="${s//\"/\\\"}"
+            printf '%s' "$s"
+        }
+        if [[ -z "$target" ]]; then
+            h="$(jesc "${HOME:-/Users/me}")"
+            cat << EOF
+{
+  "scan_status": "complete",
+  "path": "/",
+  "overview": true,
+  "entries": [
+    {"scan_status": "complete", "name": "Home", "path": "$h", "size": 148200000000, "is_dir": true},
+    {"scan_status": "complete", "name": "User Library", "path": "$h/Library", "size": 96400000000, "is_dir": true},
+    {"scan_status": "complete", "name": "Applications", "path": "/Applications", "size": 41800000000, "is_dir": true},
+    {"scan_status": "partial", "name": "System Library", "path": "/Library", "size": 18300000000, "is_dir": true},
+    {"scan_status": "complete", "name": "Xcode DerivedData", "path": "$h/Library/Developer/Xcode/DerivedData", "size": 8810000000, "is_dir": true, "insight": true, "cleanable": true},
+    {"scan_status": "complete", "name": "Docker Data", "path": "$h/Library/Containers/com.docker.docker", "size": 7090000000, "is_dir": true, "insight": true},
+    {"scan_status": "complete", "name": "Old Downloads (90d+)", "path": "$h/Downloads", "size": 5200000000, "is_dir": true, "insight": true},
+    {"scan_status": "complete", "name": "Homebrew Cache", "path": "$h/Library/Caches/Homebrew", "size": 1900000000, "is_dir": true, "insight": true, "cleanable": true},
+    {"scan_status": "unavailable", "name": "iOS Backups", "path": "$h/Library/Application Support/MobileSync/Backup", "size": 0, "is_dir": true, "insight": true}
+  ],
+  "total_size": 304700000000,
+  "duration_ms": 1840
+}
+EOF
+            exit 0
+        fi
+        if [[ ! -d "$target" ]]; then
+            echo "failed to scan directory: open $target: no such file or directory" >&2
+            exit 1
+        fi
+        total=0
+        files=0
+        rows=""
+        large=""
+        while IFS= read -r -d '' child; do
+            name="${child##*/}"
+            case "$name" in *[$'\001'-$'\037']*) continue ;; esac
+            kb="$(du -sk -- "$child" 2> /dev/null | cut -f1)"
+            [[ "$kb" =~ ^[0-9]+$ ]] || kb=0
+            bytes=$((kb * 1024))
+            total=$((total + bytes))
+            isdir=false
+            extra=""
+            if [[ -d "$child" && ! -L "$child" ]]; then
+                isdir=true
+                case "$name" in node_modules | target | DerivedData | Caches) extra=', "cleanable": true' ;; esac
+            else
+                files=$((files + 1))
+                large+="${large:+,
+    }{\"name\": \"$(jesc "$name")\", \"path\": \"$(jesc "$child")\", \"size\": $bytes}"
+            fi
+            rows+="${rows:+,
+    }{\"scan_status\": \"complete\", \"name\": \"$(jesc "$name")\", \"path\": \"$(jesc "$child")\", \"size\": $bytes, \"is_dir\": $isdir$extra}"
+        done < <(find "$target" -mindepth 1 -maxdepth 1 -print0 2> /dev/null | head -z -n 60)
+        cat << EOF
+{
+  "scan_status": "complete",
+  "path": "$(jesc "$target")",
+  "overview": false,
+  "entries": [
+    $rows
+  ],
+  "large_files": [
+    $large
+  ],
+  "total_size": $total,
+  "total_files": $files,
+  "duration_ms": 12
+}
+EOF
+        ;;
+
+    # ------------------------------------------------------------------
+    # vole status --json, or --watch: one compact snapshot per line.
+    # Shape: cmd/status/metrics.go MetricsSnapshot and the structs it holds
+    # (CPUStatus, MemoryStatus, DiskStatus, NetworkStatus, NetworkHistory,
+    # BatteryStatus, ThermalStatus, SensorReading, BluetoothDevice,
+    # ProcessInfo), plus ProcessWatchConfig in cmd/status/process_watch.go.
+    # As in the real tool there is no processor or graphics temperature, no
+    # number of fans and no sensors (metrics_battery.go, metrics.go).
+    # A few numbers move with the clock so the dashboard is visibly live.
+    # As in the real tool, a single reading has no disk rate and one network
+    # sample, and the first line of a watch has no process list yet
+    # (cmd/status/watch.go runWatchStdout).
+    # ------------------------------------------------------------------
+    status)
+        if has_flag --watch "$@"; then
+            snapshot="$("$0" status --warm | tr -d '\n')"
+            echo "${snapshot/process_collected_at/not_yet_collected}"
+            while echo "$snapshot"; do
+                sleep 1
+                snapshot="$("$0" status --warm | tr -d '\n')"
+            done
+            exit 0
+        fi
+        s=$(date +%s)
+        w=$((s % 20))
+        cpu=$((18 + w * 2))
+        rx="0.$((10 + w * 3))"
+        hist=""
+        for i in $(seq 0 39); do
+            v=$(((s + i) % 20))
+            hist+="${hist:+, }0.$((10 + v * 3))"
+        done
+        disk_io='{"read_rate": 1.8, "write_rate": 0.6}'
+        if ! has_flag --warm "$@"; then
+            disk_io='{"read_rate": 0, "write_rate": 0}'
+            hist="0.10"
+        fi
+        cat << EOF
+{
+  "collected_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+  "host": "studio.local",
+  "platform": "darwin 15.2",
+  "uptime": "6d 4h",
+  "uptime_seconds": 532800,
+  "procs": 612,
+  "hardware": {"model": "MacBook Pro 14-inch, 2021", "cpu_model": "Apple M1 Pro", "total_ram": "32GB", "disk_size": "1TB", "os_version": "macOS Sequoia 15.2", "refresh_rate": "120Hz"},
+  "health_score": 86,
+  "health_score_msg": "Excellent",
+  "cpu": {"usage": $cpu.4, "per_core": [$((cpu + 20)).0, $((cpu + 11)).5, $cpu.0, $((cpu - 4)).2, $((cpu - 9)).0, $((cpu / 2)).0, 6.1, 3.0, 2.2, 1.0], "per_core_estimated": false, "load1": 2.41, "load5": 2.10, "load15": 1.88, "core_count": 10, "logical_cpu": 10, "p_core_count": 8, "e_core_count": 2},
+  "gpu": [{"name": "Apple M1 Pro", "usage": -1, "memory_used": 0, "memory_total": 0, "core_count": 16, "note": "Metal 3 · Apple"}],
+  "memory": {"used": 19327352832, "total": 34359738368, "available": 15032385536, "used_percent": 56.2, "swap_used": 268435456, "swap_total": 2147483648, "cached": 6442450944, "pressure": "normal"},
+  "disks": [
+    {"mount": "/", "device": "/dev/disk3s1s1", "used": 661424963584, "total": 994662584320, "used_percent": 66.5, "fstype": "apfs", "external": false, "smart_status": "Verified", "purgeable": 21474836480},
+    {"mount": "/Volumes/Backup", "device": "/dev/disk5s1", "used": 412316860416, "total": 2000398934016, "used_percent": 20.6, "fstype": "apfs", "external": true, "smart_status": ""}
+  ],
+  "trash_size": 1020000000,
+  "trash_approx": false,
+  "disk_io": $disk_io,
+  "network": [
+    {"name": "en0", "rx_rate_mbs": $rx, "tx_rate_mbs": 0.04, "ip": "192.168.1.24"},
+    {"name": "utun4", "rx_rate_mbs": 0.0, "tx_rate_mbs": 0.0, "ip": "10.8.0.3"}
+  ],
+  "network_history": {"rx_history": [$hist], "tx_history": [0.02, 0.03, 0.04, 0.03, 0.05, 0.04, 0.02, 0.03, 0.04, 0.06, 0.04, 0.03]},
+  "proxy": {"enabled": false, "type": "", "host": ""},
+  "batteries": [{"percent": 78, "status": "discharging", "time_left": "5:12", "health": "Good", "cycle_count": 212, "capacity": 91}],
+  "thermal": {"cpu_temp": 0, "gpu_temp": 0, "battery_temp": 31.2, "fan_speed": 1420, "fan_count": 0, "system_power": 14.6, "adapter_power": 96, "battery_power": 14.6},
+  "sensors": null,
+  "bluetooth": [{"name": "Magic Keyboard", "connected": true, "battery": "82%"}, {"name": "AirPods Pro", "connected": false, "battery": ""}],
+  "top_processes": [
+    {"pid": 412, "ppid": 1, "name": "WindowServer", "command": "/System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon", "cpu": 18.2, "memory": 1.9, "memory_bytes": 652835028},
+    {"pid": 2290, "ppid": 1, "name": "Google Chrome Helper", "command": "Google Chrome Helper (Renderer)", "cpu": 12.6, "memory": 3.4, "memory_bytes": 1168231104},
+    {"pid": 880, "ppid": 1, "name": "Xcode", "command": "/Applications/Xcode.app/Contents/MacOS/Xcode", "cpu": 9.1, "memory": 6.8, "memory_bytes": 2336462208},
+    {"pid": 77, "ppid": 1, "name": "mds_stores", "command": "mds_stores", "cpu": 4.4, "memory": 0.6, "memory_bytes": 206158430},
+    {"pid": 3011, "ppid": 1, "name": "Slack", "command": "/Applications/Slack.app/Contents/MacOS/Slack", "cpu": 2.0, "memory": 1.2, "memory_bytes": 412316860}
+  ],
+  "process_collected_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+  "process_stale": false,
+  "zombie_count": 0,
+  "zombie_parents": [],
+  "zombie_parents_complete": true,
+  "process_watch": {"enabled": true, "cpu_threshold": 100, "window": "5m0s"},
+  "process_alerts": []
+}
+EOF
+        ;;
+
+    # ------------------------------------------------------------------
+    # vole history --json --no-previews [--limit N]
+    # Shape: lib/core/history.sh history_render_json (logs, limit, sessions
+    # newest first with an "actions" object, deletions with size_kb or null,
+    # operations with what the runs removed or failed on).
+    # Timestamp formats are the ones asserted in tests/history.bats.
+    # ------------------------------------------------------------------
+    history)
+        if ! has_flag --json "$@"; then
+            echo "fake engine: history needs --json" >&2
+            exit 64
+        fi
+        # Without it, 100 previews would hide every real run from the app.
+        if ! has_flag --no-previews "$@"; then
+            echo "fake engine: history needs --no-previews" >&2
+            exit 64
+        fi
+        if [[ -n "$EMPTY" ]]; then
+            cat << EOF
+{
+  "logs": {"operations": "$HOME/Library/Logs/vole/operations.log", "deletions": "$HOME/Library/Logs/vole/deletions.log"},
+  "limit": 100,
+  "sessions": [
+  ],
+  "deletions": [
+  ]
+}
+EOF
+            exit 0
+        fi
+        cat << EOF
+{
+  "logs": {"operations": "$HOME/Library/Logs/vole/operations.log", "deletions": "$HOME/Library/Logs/vole/deletions.log"},
+  "limit": 100,
+  "sessions": [
+    {
+      "command": "clean",
+      "run_id": "20261219T101500-4411",
+      "attribution": "run",
+      "started_at": "2026-12-19 10:15:00",
+      "ended_at": "2026-12-19 10:16:42",
+      "items": 309,
+      "size": "7.90GB",
+      "operation_count": 41,
+      "failed_tasks": 0,
+      "actions": {"removed": 38, "trashed": 0, "skipped": 3, "failed": 1, "rebuilt": 0, "other": 0}
+    },
+    {
+      "command": "uninstall",
+      "run_id": "20261218T183000-2201",
+      "attribution": "run",
+      "started_at": "2026-12-18 18:30:00",
+      "ended_at": "2026-12-18 18:30:21",
+      "items": 1,
+      "size": "498.3MB",
+      "operation_count": 14,
+      "failed_tasks": 0,
+      "actions": {"removed": 0, "trashed": 14, "skipped": 0, "failed": 0, "rebuilt": 0, "other": 0}
+    },
+    {
+      "command": "optimize",
+      "run_id": "",
+      "attribution": "command",
+      "started_at": "2026-12-15 09:02:11",
+      "ended_at": "2026-12-15 09:03:40",
+      "items": 12,
+      "size": "0B",
+      "operation_count": 13,
+      "failed_tasks": 1,
+      "actions": {"removed": 0, "trashed": 0, "skipped": 0, "failed": 0, "rebuilt": 12, "other": 0}
+    },
+    {
+      "command": "purge",
+      "run_id": "20261210T200100-9930",
+      "attribution": "run",
+      "started_at": "2026-12-10 20:01:00",
+      "ended_at": "",
+      "items": 0,
+      "size": "0B",
+      "operation_count": 0,
+      "failed_tasks": 0,
+      "actions": {"removed": 0, "trashed": 0, "skipped": 0, "failed": 0, "rebuilt": 0, "other": 0}
+    }
+  ],
+  "deletions": [
+    {
+      "timestamp": "2026-12-19T10:16:40+0000",
+      "mode": "permanent",
+      "status": "ok",
+      "size_kb": 1203200,
+      "path": "$HOME/Library/Caches/com.example.editor"
+    },
+    {
+      "timestamp": "2026-12-18T18:30:20+0000",
+      "mode": "trash",
+      "status": "ok",
+      "size_kb": 486621,
+      "path": "/Applications/Slack.app"
+    },
+    {
+      "timestamp": "2026-12-18T18:30:19+0000",
+      "mode": "trash",
+      "status": "privacy-denied",
+      "size_kb": null,
+      "path": "$HOME/Library/Application Support/Slack"
+    }
+  ],
+  "operations": [
+    {"timestamp": "2026-12-19 10:16:40", "command": "clean", "run_id": "20261219T101500-4411", "action": "REMOVED", "path": "$HOME/Library/Caches/com.example.editor", "detail": "1.23GB"},
+    {"timestamp": "2026-12-19 10:16:12", "command": "clean", "run_id": "20261219T101500-4411", "action": "REMOVED", "path": "brew cleanup", "detail": "owner command: 411.6MB"},
+    {"timestamp": "2026-12-19 10:15:58", "command": "clean", "run_id": "20261219T101500-4411", "action": "REMOVED", "path": "$HOME/Library/Developer/Xcode/DerivedData/Shop-dkgqzvylwqbmbhfkqkxgzcdvtnwe", "detail": "4.12GB"},
+    {"timestamp": "2026-12-19 10:15:31", "command": "clean", "run_id": "20261219T101500-4411", "action": "FAILED", "path": "$HOME/Library/Caches/com.apple.Music", "detail": "permission denied"},
+    {"timestamp": "2026-12-18 18:30:20", "command": "uninstall", "run_id": "20261218T183000-2201", "action": "TRASHED", "path": "/Applications/Slack.app", "detail": "486621KB"},
+    {"timestamp": "2026-12-15 09:03:40", "command": "optimize", "run_id": "", "action": "REBUILT", "path": "cache_refresh", "detail": "task outcome"},
+    {"timestamp": "2026-12-15 09:03:40", "command": "optimize", "run_id": "", "action": "REBUILT", "path": "quarantine_cleanup", "detail": "task outcome"},
+    {"timestamp": "2026-12-15 09:03:40", "command": "optimize", "run_id": "", "action": "TASK_FAILED", "path": "sqlite_vacuum", "detail": "task outcome"}
+  ]
+}
+EOF
+        ;;
+
+    --version | version)
+        echo "Vole version $VERSION ($VERSION_NAME)"
+        echo "Engine: based on $ENGINE_BASE"
+        ;;
+
+    *)
+        echo "fake engine: unknown command '$cmd'" >&2
+        exit 1
+        ;;
+esac

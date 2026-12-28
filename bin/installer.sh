@@ -24,14 +24,23 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../lib/core/common.sh"
 source "$SCRIPT_DIR/../lib/ui/menu_paginated.sh"
 
+INSTALLER_SESSION_OPENED=false
 cleanup() {
     if [[ "${IN_ALT_SCREEN:-0}" == "1" ]]; then
         leave_alt_screen
         IN_ALT_SCREEN=0
     fi
+    mole_restore_tty
+    # The session opens only once a deletion is confirmed, and every way out
+    # passes here, so each run gets exactly one end marker.
+    if [[ "$INSTALLER_SESSION_OPENED" == "true" ]]; then
+        INSTALLER_SESSION_OPENED=false
+        log_operation_session_end "$MOLE_CURRENT_COMMAND" "${total_deleted:-0}" "$((${estimated_freed_bytes:-0} / 1024))"
+    fi
     show_cursor
     cleanup_temp_files
 }
+mole_save_tty
 trap cleanup EXIT
 trap 'trap - EXIT; cleanup; exit 130' INT TERM
 
@@ -46,7 +55,6 @@ readonly INSTALLER_SCAN_PATHS=(
     "/Users/Shared"
     "/Users/Shared/Downloads"
     "$HOME/Library/Caches/Homebrew"
-    "$HOME/Library/Mobile Documents/com~apple~CloudDocs/Downloads"
     "$HOME/Library/Containers/com.apple.mail/Data/Library/Mail Downloads"
     "$HOME/Library/Application Support/Telegram Desktop"
     "$HOME/Downloads/Telegram Desktop"
@@ -304,6 +312,7 @@ declare -i total_delete_failed=0
 declare -a INSTALLER_PATHS=()
 declare -a INSTALLER_SIZES=()
 declare -a INSTALLER_SOURCES=()
+declare -a INSTALLER_NAMES=()
 declare -a DISPLAY_NAMES=()
 declare -a INSTALLER_DELETE_PATHS=()
 declare -a INSTALLER_DELETE_SIZES=()
@@ -324,7 +333,6 @@ get_source_display() {
         "$HOME/Library/Downloads"*) echo "Library" ;;
         "/Users/Shared"*) echo "Shared" ;;
         "$HOME/Library/Caches/Homebrew"*) echo "Homebrew" ;;
-        "$HOME/Library/Mobile Documents/com~apple~CloudDocs/Downloads"*) echo "iCloud" ;;
         "$HOME/Library/Containers/com.apple.mail"*) echo "Mail" ;;
         *"Telegram Desktop"*) echo "Telegram" ;;
         *) echo "${dir_path##*/}" ;;
@@ -350,11 +358,13 @@ format_installer_display() {
     filename=$(installer_display_text "$filename")
     source=$(installer_display_text "$source")
 
-    local fixed_width=24 # Reserve for size and source
+    # 4 columns of cursor and checkbox, 22 of size and source, one spare so a
+    # full row never wraps.
+    local fixed_width=27
     local available_width=$((terminal_width - fixed_width))
 
-    # Bounds check: 20-40 chars for filename
-    [[ $available_width -lt 20 ]] && available_width=20
+    # Bounds check: 10-40 chars for filename
+    [[ $available_width -lt 10 ]] && available_width=10
     [[ $available_width -gt 40 ]] && available_width=40
 
     # Truncate filename if needed
@@ -387,11 +397,12 @@ collect_installers() {
     INSTALLER_PATHS=()
     INSTALLER_SIZES=()
     INSTALLER_SOURCES=()
+    INSTALLER_NAMES=()
     DISPLAY_NAMES=()
     INSTALLER_SCAN_FAILURE_PATH=""
 
     # Scan all paths, deduplicate, and sort results
-    local -a all_files=() sizes=() sources=() displays=()
+    local -a all_files=() sizes=() sources=() names=() displays=()
 
     local deadline=$((SECONDS + 10#${MOLE_TIMEOUT_DISK_VERIFY_SEC%%.*}))
     local scan_file sorted_file file scan_timeout scan_rc=0
@@ -481,6 +492,7 @@ collect_installers() {
         # Store installer data in parallel arrays
         sizes+=("$file_size")
         sources+=("$source")
+        names+=("$display_name")
         displays+=("$display")
     done
 
@@ -498,6 +510,7 @@ collect_installers() {
     INSTALLER_PATHS=("${all_files[@]}")
     INSTALLER_SIZES=("${sizes[@]}")
     INSTALLER_SOURCES=("${sources[@]}")
+    INSTALLER_NAMES=("${names[@]}")
     DISPLAY_NAMES=("${displays[@]}")
     return 0
 }
@@ -534,6 +547,16 @@ select_installers() {
         else
             echo "$available"
         fi
+    }
+
+    _get_menu_columns() {
+        local term_size=""
+        if [[ -t 0 ]] || [[ -t 2 ]]; then
+            term_size=$(stty size < /dev/tty 2> /dev/null) || term_size=""
+        fi
+        local columns="${term_size##* }"
+        [[ "$columns" =~ ^[0-9]+$ && "$columns" -gt 0 ]] || columns=$(tput cols 2> /dev/null || echo 80)
+        echo "$columns"
     }
 
     local items_per_page=$(_get_items_per_page)
@@ -625,7 +648,19 @@ select_installers() {
             scroll_indicator=" ${GRAY}[${current_pos}/${total_items}]${NC}"
         fi
 
-        printf "${PURPLE_BOLD}Select Installers to Remove${NC}%s ${GRAY}· ${selected_human}, ${selected_count} selected${NC}\n" "$scroll_indicator"
+        # A title or footer that wraps scrolls the top of the menu off screen.
+        local menu_columns
+        menu_columns=$(_get_menu_columns)
+        local menu_title="Select Installers to Remove"
+        [[ $menu_columns -ge 64 ]] || menu_title="Installers"
+        local menu_controls="${ICON_NAV_UP}${ICON_NAV_DOWN}  |  Space Select  |  Enter Confirm  |  A All  |  I Invert  |  Q Quit"
+        if [[ $menu_columns -lt 54 ]]; then
+            menu_controls="Space | Enter | A | I | Q"
+        elif [[ $menu_columns -lt 74 ]]; then
+            menu_controls="Space Select | Enter OK | A All | I Invert | Q Quit"
+        fi
+
+        printf "%s${PURPLE_BOLD}%s${NC}%s ${GRAY}· ${selected_human}, ${selected_count} selected${NC}\n" "$clear_line" "$menu_title" "$scroll_indicator"
         printf "%s\n" "$clear_line"
 
         # Calculate visible range
@@ -650,7 +685,7 @@ select_installers() {
         done
 
         printf "%s\n" "$clear_line"
-        printf "%s${GRAY}${ICON_NAV_UP}${ICON_NAV_DOWN}  |  Space Select  |  Enter Confirm  |  A All  |  I Invert  |  Q Quit${NC}\n" "$clear_line"
+        printf "%s${GRAY}%s${NC}\n" "$clear_line" "$menu_controls"
     }
 
     trap restore_terminal EXIT
@@ -960,6 +995,9 @@ delete_selected_installers() {
             ;;
     esac
 
+    INSTALLER_SESSION_OPENED=true
+    log_operation_session_start "$MOLE_CURRENT_COMMAND"
+
     # Delete each selected installer with spinner
     if [[ -t 1 ]]; then
         start_inline_spinner "Removing installers..."
@@ -1004,7 +1042,7 @@ perform_installers() {
             if [[ -n "$INSTALLER_SCAN_FAILURE_PATH" ]]; then
                 printf ' (%s)' "$(installer_display_text "$INSTALLER_SCAN_FAILURE_PATH")" >&2
             fi
-            printf '\nCheck that the scan locations are readable and responsive, then retry vole installer.\n' >&2
+            printf '\nCheck that the scan locations are readable and responsive, then retry %s installer.\n' "$(mole_cli_name)" >&2
             return "$collect_status"
         fi
         echo -e "${GREEN}${ICON_SUCCESS}${NC} No installer files to clean"
@@ -1018,13 +1056,17 @@ perform_installers() {
             leave_alt_screen
             IN_ALT_SCREEN=0
         fi
-        local display_row
-        for display_row in "${DISPLAY_NAMES[@]}"; do
-            printf '  %s\n' "$display_row"
+        # Whole names: the menu's rows are cut to the width of a terminal, and
+        # two versions of one installer often differ only at the end.
+        local i size_human
+        for i in "${!INSTALLER_NAMES[@]}"; do
+            size_human=$(bytes_to_human "${INSTALLER_SIZES[$i]}")
+            printf '  %-40s %8s | %s\n' "$(installer_display_text "${INSTALLER_NAMES[$i]}")" \
+                "$size_human" "$(installer_display_text "${INSTALLER_SOURCES[$i]}")"
         done
         printf '\n'
         if [[ "${MOLE_DRY_RUN:-0}" != "1" ]]; then
-            printf 'Run vole installer in a terminal to choose files.\n'
+            printf 'Run %s installer in a terminal to choose files.\n' "$(mole_cli_name)"
         fi
         return 2
     fi
@@ -1167,7 +1209,7 @@ main() {
             if [[ $total_delete_failed -gt 0 ]]; then
                 show_summary
                 if mole_rc_timeout "$exit_code"; then
-                    echo -e "${YELLOW}${ICON_WARNING}${NC} A file check timed out, so later selections were left in place. Retry vole installer."
+                    echo -e "${YELLOW}${ICON_WARNING}${NC} A file check timed out, so later selections were left in place. Retry $(mole_cli_name) installer."
                 fi
             fi
             return "$exit_code"

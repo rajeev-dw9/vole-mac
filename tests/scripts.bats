@@ -285,7 +285,7 @@ BATS
     run /bin/bash -c "grep -q 'make release-amd64 release-arm64' '$PROJECT_ROOT/.github/workflows/test.yml'"
     [ "$status" -eq 0 ]
     [ -x "$PROJECT_ROOT/scripts/check_release_minos.sh" ]
-    run grep -F 'MAX_RELEASE_MINOS:-12.0' "$PROJECT_ROOT/scripts/check_release_minos.sh"
+    run grep -F 'MAX_RELEASE_MINOS:-13.0' "$PROJECT_ROOT/scripts/check_release_minos.sh"
     [ "$status" -eq 0 ]
 }
 
@@ -308,7 +308,7 @@ BATS
     [ "$status" -eq 0 ]
 }
 
-@test "release minos gate accepts 12.0 and rejects a newer deployment target" {
+@test "release minos gate accepts 13.0 and rejects a newer deployment target" {
     local fake_bin="$HOME/minos-bin"
     local fake_binary="$HOME/analyze-darwin-arm64"
     mkdir -p "$fake_bin"
@@ -320,15 +320,15 @@ printf '    minos %s\n' "$FAKE_MINOS"
 EOF
     chmod +x "$fake_bin/otool"
 
-    run env PATH="$fake_bin:$PATH" FAKE_MINOS=12.0 \
+    run env PATH="$fake_bin:$PATH" FAKE_MINOS=13.0 \
         "$PROJECT_ROOT/scripts/check_release_minos.sh" "$fake_binary"
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    [[ "$output" == *"minos 12.0 <= 12.0"* ]] || return 1
+    [[ "$output" == *"minos 13.0 <= 13.0"* ]] || return 1
 
-    run env PATH="$fake_bin:$PATH" FAKE_MINOS=12.1 \
+    run env PATH="$fake_bin:$PATH" FAKE_MINOS=13.1 \
         "$PROJECT_ROOT/scripts/check_release_minos.sh" "$fake_binary"
     [ "$status" -eq 1 ] || { echo "$output"; return 1; }
-    [[ "$output" == *"minos 12.1 exceeds allowed 12.0"* ]] || return 1
+    [[ "$output" == *"minos 13.1 exceeds allowed 13.0"* ]] || return 1
 }
 
 @test "Validation serial shard lists exactly the files test.sh runs sequentially" {

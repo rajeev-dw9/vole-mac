@@ -1,21 +1,22 @@
 # Security Policy
 
-Mole is a local system maintenance tool. It includes high-risk operations such as cleanup, uninstall, optimization, and artifact removal. We treat safety boundaries, deletion logic, and release integrity as security-sensitive areas.
+Vole is an unofficial fork of Mole CLI by tw93. Report a problem in Vole to
+whoever gave you this fork, not to the Mole project: its maintainer did not make
+these changes and cannot fix them. This policy is adapted from Mole's.
+
+Vole is a local system maintenance tool. It includes high-risk operations such as cleanup, uninstall, optimization, and artifact removal. We treat safety boundaries, deletion logic, and release integrity as security-sensitive areas.
 
 ## Reporting a Vulnerability
 
-Please report suspected security issues privately.
+Please report suspected security issues privately, to the person or project that
+gave you this copy of Vole. If that was a GitHub repository with private
+vulnerability reporting enabled, use that channel.
 
-- Email: `hitw93@gmail.com`
-- Subject line: `Mole security report`
-
-Do not open a public GitHub issue for an unpatched vulnerability.
-
-If GitHub Security Advisories private reporting is enabled for the repository, you may use that channel instead of email.
+Do not open a public issue for an unpatched vulnerability.
 
 Include as much of the following as possible:
 
-- Mole version and install method
+- Vole version and install method
 - macOS version
 - Exact command or workflow involved
 - Reproduction steps or proof of concept
@@ -55,14 +56,14 @@ Examples of security-relevant issues include:
 The following are usually normal bugs, feature requests, or documentation issues rather than security issues:
 
 - Cleanup misses that leave recoverable junk behind
-- False negatives where Mole refuses to clean something
+- False negatives where Vole refuses to clean something
 - Cosmetic UI problems
 - Requests for broader or more aggressive cleanup behavior
 - Compatibility issues without a plausible security impact
 
 If you are unsure whether something is security-relevant, report it privately first.
 
-## Security-Focused Areas in Mole
+## Security-Focused Areas in Vole
 
 The project pays particular attention to:
 

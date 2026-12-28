@@ -1301,6 +1301,10 @@ clean_orphaned_app_data() {
                     bundle_id="${bundle_id%.savedState}"
                     bundle_id="${bundle_id%.binarycookies}"
                     bundle_id="${bundle_id%.plist}"
+                    # A section left out by name keeps what its own rows list.
+                    if declare -F _clean_skipped_section_owns > /dev/null && _clean_skipped_section_owns "$bundle_id"; then
+                        continue
+                    fi
                     local orphan_rc=0
                     is_bundle_orphaned "$bundle_id" "$match" "$installed_bundles" || orphan_rc=$?
                     if [[ $orphan_rc -ge 128 ]]; then
@@ -1988,6 +1992,9 @@ clean_orphaned_system_services() {
     # 60-second budget (#2130), so memoize conclusive, stable reads per run.
     _ORPHAN_REFERENCE_MEMO_KEYS=()
     _ORPHAN_REFERENCE_MEMO_VALUES=()
+    # Registrations this preview has listed. The real run removes them before it
+    # asks about their helper, so the preview must not count them as references.
+    _ORPHAN_PREVIEW_LISTED=()
 
     # Returns 0 only after a complete, bounded scan proves that no surviving
     # LaunchDaemon or LaunchAgent references this helper. A plist removal and
@@ -2040,6 +2047,13 @@ clean_orphaned_system_services() {
                     reference_scan_rc=124
                     break
                 fi
+                local listed_plist="" plist_is_listed=false
+                for listed_plist in ${_ORPHAN_PREVIEW_LISTED[@]+"${_ORPHAN_PREVIEW_LISTED[@]}"}; do
+                    [[ "$plist" == "$listed_plist" ]] || continue
+                    plist_is_listed=true
+                    break
+                done
+                [[ "$plist_is_listed" != "true" ]] || continue
                 local referenced_binary=""
                 local binary_rc=0
                 local memo_key="" memo_identity="" memo_index=0 memo_hit=false
@@ -2527,6 +2541,7 @@ clean_orphaned_system_services() {
                     # Standalone module tests do not prepare the clean ledger.
                     echo "$orphan_file  # $(bytes_to_human "$((orphan_size_kb * 1024))")" >> "$EXPORT_LIST_FILE"
                 fi
+                _ORPHAN_PREVIEW_LISTED+=("$orphan_file")
             else
                 local file_size_kb=0
                 local file_size_rc=0
@@ -2599,8 +2614,10 @@ clean_orphaned_system_services() {
         stop_section_spinner
 
         if [[ "${DRY_RUN:-false}" == "true" ]]; then
-            echo -e "  ${YELLOW}${ICON_DRY_RUN}${NC} Orphaned services · ${YELLOW}${orphaned_count} found dry${NC}"
-            note_activity
+            if [[ ${#_ORPHAN_PREVIEW_LISTED[@]} -gt 0 ]]; then
+                echo -e "  ${YELLOW}${ICON_DRY_RUN}${NC} Orphaned services · ${YELLOW}${#_ORPHAN_PREVIEW_LISTED[@]} found dry${NC}"
+                note_activity
+            fi
         elif [[ $removed_count -gt 0 ]]; then
             local orphaned_kb_display
             orphaned_kb_display=$(bytes_to_human "$((removed_kb * 1024))")

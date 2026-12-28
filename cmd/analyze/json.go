@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -24,9 +26,14 @@ type jsonOutput struct {
 	TotalSize  int64           `json:"total_size"`
 	TotalFiles int64           `json:"total_files,omitempty"`
 	DurationMs int64           `json:"duration_ms"`
+	// What --limit left out of Entries. TotalSize still counts it.
+	OmittedCount int   `json:"omitted_count,omitempty"`
+	OmittedSize  int64 `json:"omitted_size,omitempty"`
 }
 
 type jsonEntry struct {
+	// "unavailable" means not measured, and size then says 0; "partial" means
+	// the size is a lower bound.
 	ScanStatus scanState `json:"scan_status"`
 	Name       string    `json:"name"`
 	Path       string    `json:"path"`
@@ -54,8 +61,54 @@ type jsonErrorOutput struct {
 // line for each failed target; runJSONMode exits 1 without repeating them.
 var errJSONTargetsFailed = errors.New("one or more paths failed to scan")
 
-func runJSONMode(targets []string, isOverview bool) {
-	if err := writeJSONResults(os.Stdout, targets, isOverview); err != nil {
+// jsonScan holds the options of one --json run.
+type jsonScan struct {
+	ctx context.Context
+	// fresh measures everything again instead of reusing cached sizes, and
+	// still stores what it finds. A cached folder is only checked against its
+	// own mtime, so a change two levels down goes unnoticed without this.
+	fresh bool
+	// rowTimeout bounds each overview row; 0 means duTimeout.
+	rowTimeout time.Duration
+	// limit keeps only this many of the largest entries; 0 keeps all. A mail
+	// or photo store can hold hundreds of thousands of files side by side.
+	limit int
+}
+
+// jsonStopGrace is how long an interrupted run may take to stop its workers.
+// A read from a dead network share can block for longer than that.
+const jsonStopGrace = 2 * time.Second
+
+func runJSONMode(targets []string, isOverview bool, scan jsonScan) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// Without this a signal ends only this process, and the du children go on
+	// with no parent left to enforce their time limit.
+	signals := make(chan os.Signal, 1)
+	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
+		// Notify would take back a signal that nohup or a script turned off.
+		if !signal.Ignored(sig) {
+			signal.Notify(signals, sig)
+		}
+	}
+	var exitCode atomic.Int64
+	go func() {
+		received := <-signals
+		// A second signal ends the process at once.
+		signal.Reset()
+		if number, ok := received.(syscall.Signal); ok {
+			exitCode.Store(128 + int64(number))
+		}
+		cancel()
+		time.Sleep(jsonStopGrace)
+		os.Exit(int(exitCode.Load()))
+	}()
+
+	scan.ctx = ctx
+	if err := scan.writeResults(os.Stdout, targets, isOverview); err != nil {
+		if code := exitCode.Load(); code != 0 && ctx.Err() != nil {
+			os.Exit(int(code))
+		}
 		if !errors.Is(err, errJSONTargetsFailed) {
 			fmt.Fprintln(os.Stderr, err)
 		}
@@ -63,7 +116,7 @@ func runJSONMode(targets []string, isOverview bool) {
 	}
 }
 
-func writeJSONResults(w io.Writer, targets []string, isOverview bool) error {
+func (s jsonScan) writeResults(w io.Writer, targets []string, isOverview bool) error {
 	encoder := json.NewEncoder(w)
 	multi := len(targets) > 1
 	if !multi {
@@ -72,7 +125,11 @@ func writeJSONResults(w io.Writer, targets []string, isOverview bool) error {
 	failed := false
 	for _, target := range targets {
 		var record any
-		result, err := performScanForJSONE(target, isOverview)
+		result, err := s.perform(target, isOverview)
+		// An interrupted scan has no honest result to print.
+		if s.ctx.Err() != nil {
+			return s.ctx.Err()
+		}
 		switch {
 		case err == nil:
 			record = result
@@ -92,48 +149,53 @@ func writeJSONResults(w io.Writer, targets []string, isOverview bool) error {
 	return nil
 }
 
-func performScanForJSON(path string, isOverview bool) jsonOutput {
-	result, err := performScanForJSONE(path, isOverview)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "failed to scan directory: %v\n", err)
-		os.Exit(1)
-	}
-	return result
-}
-
-func performScanForJSONE(path string, isOverview bool) (jsonOutput, error) {
+func (s jsonScan) perform(path string, isOverview bool) (jsonOutput, error) {
 	start := time.Now()
 	var result jsonOutput
 	if isOverview {
-		result = performOverviewScanForJSON(path)
+		result = s.performOverview(path)
 	} else {
 		var err error
-		result, err = performDirectoryScanForJSONE(path)
+		result, err = s.performDirectory(path)
 		if err != nil {
 			return jsonOutput{}, err
 		}
 	}
+	result.keepLargest(s.limit)
 	result.DurationMs = time.Since(start).Milliseconds()
 	return result, nil
 }
 
-func performDirectoryScanForJSON(path string) jsonOutput {
-	result, err := performDirectoryScanForJSONE(path)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "failed to scan directory: %v\n", err)
-		os.Exit(1)
+// keepLargest cuts the entries, which are sorted by size, to the first limit.
+func (o *jsonOutput) keepLargest(limit int) {
+	if limit <= 0 || len(o.Entries) <= limit {
+		return
 	}
-	return result
+	for _, entry := range o.Entries[limit:] {
+		o.OmittedCount++
+		o.OmittedSize += max(entry.Size, 0)
+	}
+	o.Entries = o.Entries[:limit]
 }
 
-func performDirectoryScanForJSONE(path string) (jsonOutput, error) {
+func (s jsonScan) performDirectory(path string) (jsonOutput, error) {
 	var filesScanned, dirsScanned, bytesScanned int64
 	currentPath := &atomic.Value{}
 	currentPath.Store("")
 
-	result, err := scanPathConcurrentAllEntries(context.Background(), path, &filesScanned, &dirsScanned, &bytesScanned, currentPath)
+	cachePolicy := scanCacheReuse
+	if s.fresh {
+		cachePolicy = scanCacheBypass
+	}
+	result, err := scanPathConcurrentWithLimiter(s.ctx, path, &filesScanned, &dirsScanned, &bytesScanned, currentPath, true, 0, nil, cachePolicy, newScanPublication(s.ctx, nil))
 	if err != nil {
 		return jsonOutput{}, err
+	}
+	if s.fresh {
+		// The scan stored its subfolders. Older sizes of this folder and of
+		// every folder above it, the overview's rows included, still count
+		// what is gone now.
+		invalidateCacheAncestry([]string{path})
 	}
 
 	return jsonOutput{
@@ -147,20 +209,20 @@ func performDirectoryScanForJSONE(path string) (jsonOutput, error) {
 	}, nil
 }
 
-func performOverviewScanForJSON(path string) jsonOutput {
+func (s jsonScan) performOverview(path string) jsonOutput {
 	insightEntries := createInsightEntries()
 	overviewEntries := createOverviewEntriesWithInsights(insightEntries)
-	return performOverviewScanForJSONWithEntries(path, insightEntries, overviewEntries)
+	return s.performOverviewWithEntries(path, insightEntries, overviewEntries)
 }
 
-func performOverviewScanForJSONWithEntries(path string, insightEntries, overviewEntries []dirEntry) jsonOutput {
+func (s jsonScan) performOverviewWithEntries(path string, insightEntries, overviewEntries []dirEntry) jsonOutput {
 	insightPaths := make(map[string]bool, len(insightEntries))
 	for _, insight := range insightEntries {
 		insightPaths[insight.Path] = true
 	}
 
 	entries := make([]dirEntry, 0, len(overviewEntries))
-	for _, entry := range measureOverviewEntriesForJSON(overviewEntries, insightPaths) {
+	for _, entry := range s.measureOverviewEntries(overviewEntries, insightPaths) {
 		// Match the TUI: omit scanned insight/tool entries that ended up empty.
 		if entry.Size == 0 && entry.State == scanComplete {
 			continue
@@ -209,7 +271,7 @@ func overviewTotalSize(entries []dirEntry) int64 {
 	return total
 }
 
-func measureOverviewEntriesForJSON(overviewEntries []dirEntry, insightPaths map[string]bool) []dirEntry {
+func (s jsonScan) measureOverviewEntries(overviewEntries []dirEntry, insightPaths map[string]bool) []dirEntry {
 	if len(overviewEntries) == 0 {
 		return nil
 	}
@@ -217,6 +279,21 @@ func measureOverviewEntriesForJSON(overviewEntries []dirEntry, insightPaths map[
 	type measurement struct {
 		index int
 		entry dirEntry
+	}
+
+	rowTimeout := s.rowTimeout
+	if rowTimeout <= 0 {
+		rowTimeout = duTimeout
+	}
+
+	if s.fresh {
+		// Before any row is measured: one row can lie inside another, and
+		// must not remove the size that row has just stored.
+		paths := make([]string, len(overviewEntries))
+		for i, entry := range overviewEntries {
+			paths[i] = entry.Path
+		}
+		invalidateCacheAncestry(paths)
 	}
 
 	measured := make([]dirEntry, len(overviewEntries))
@@ -234,10 +311,14 @@ func measureOverviewEntriesForJSON(overviewEntries []dirEntry, insightPaths map[
 				err  error
 			)
 
-			if cached, state, cacheErr := loadOverviewCachedMeasurement(item.Path); cacheErr == nil && cached > 0 {
-				size, item.State = cached, state
-			} else {
-				ctx, cancel := context.WithTimeout(context.Background(), duTimeout)
+			reused := false
+			if !s.fresh {
+				if cached, state, cacheErr := loadOverviewCachedMeasurement(item.Path); cacheErr == nil && cached > 0 {
+					size, item.State, reused = cached, state, true
+				}
+			}
+			if !reused {
+				ctx, cancel := context.WithTimeout(s.ctx, rowTimeout)
 				defer cancel()
 				if insightPaths[item.Path] {
 					size, err = measureInsightSize(ctx, item.Path)

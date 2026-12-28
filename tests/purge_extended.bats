@@ -445,6 +445,7 @@ set -euo pipefail
 source "$PROJECT_ROOT/lib/clean/project.sh"
 root=$(mktemp -d "$HOME/protected-artifacts.XXXXXX")
 mkdir -p "$root/anchor[1]/target/deploy" "$root/rust/target/debug" "$root/repo/build"
+touch "$root/anchor[1]/Cargo.toml" "$root/rust/Cargo.toml" "$root/anchor[1]/target/.rustc_info.json" "$root/rust/target/.rustc_info.json"
 printf fixture > "$root/anchor[1]/target/deploy/demo-keypair.json"
 printf fixture > "$root/repo/build/default.nix"
 git init -q "$root/repo"
@@ -544,11 +545,13 @@ mkdir -p "$root/repo/Svc/app/build" "$root/repo/Svc/other/build"
 printf authored > "$root/repo/Svc/app/build/source.txt"
 printf generated > "$root/repo/Svc/other/build/out.txt"
 git init -q "$root/repo"
-git -C "$root/repo" add Svc/app/build/source.txt
+printf '/*/other/build/\n' > "$root/repo/.gitignore"
+printf '{}' > "$root/repo/Svc/other/package.json"
+git -C "$root/repo" add Svc/app/build/source.txt Svc/other/package.json
 # A plain mv leaves the index with the old spelling and git status clean.
 /bin/mv "$root/repo/Svc" "$root/repo/svc"
 is_protected_purge_artifact "$root/repo/svc/app/build" || exit 11
-# An untracked sibling under the same folder is still disposable.
+# An ignored sibling under the same folder is still disposable.
 if is_protected_purge_artifact "$root/repo/svc/other/build"; then exit 12; fi
 EOF
     [ "$status" -eq 0 ]
@@ -1214,6 +1217,7 @@ register_temp_file() { printf '%s\n' "$1" >> "$fixture/registered"; }
 is_registered_scratch() {
     local arg
     for arg in "$@"; do
+        [[ "$arg" != */vole-purge-lsof.* ]] || continue # one listing a second, not one a row
         [[ -f "$fixture/registered" ]] && grep -Fqx -- "$arg" "$fixture/registered" && return 0
     done
     return 1

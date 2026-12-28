@@ -240,64 +240,13 @@ var skipSystemDirs = map[string]bool{
 	".MobileBackups":          true,
 }
 
+// defaultSkipDirs are not entered: touching OrbStack's NFS mount can start its
+// virtual machine or hang. They keep an unmeasured row, so the parent reads as
+// partial. Skip nothing else by name: other mounts are found by device, and a
+// folder such as "VirtualBox VMs" is often the largest thing in a home folder.
 var defaultSkipDirs = map[string]bool{
-	"nfs":         true,
-	"PHD":         true,
-	"Permissions": true,
-
-	// Virtualization/Container mounts (NFS, network filesystems).
-	"OrbStack":        true, // OrbStack NFS mounts
-	"Colima":          true, // Colima VM mounts
-	"VMware Fusion":   true, // VMware Fusion VMs
-	"VirtualBox VMs":  true, // VirtualBox VMs
-	"Rancher Desktop": true, // Rancher Desktop mounts
-	".lima":           true, // Lima VM mounts
-	".colima":         true, // Colima config/mounts
-	".orbstack":       true, // OrbStack config/mounts
-}
-
-var skipExtensions = map[string]bool{
-	".go":     true,
-	".js":     true,
-	".ts":     true,
-	".tsx":    true,
-	".jsx":    true,
-	".json":   true,
-	".md":     true,
-	".txt":    true,
-	".yml":    true,
-	".yaml":   true,
-	".xml":    true,
-	".html":   true,
-	".css":    true,
-	".scss":   true,
-	".sass":   true,
-	".less":   true,
-	".py":     true,
-	".rb":     true,
-	".java":   true,
-	".kt":     true,
-	".rs":     true,
-	".swift":  true,
-	".m":      true,
-	".mm":     true,
-	".c":      true,
-	".cpp":    true,
-	".h":      true,
-	".hpp":    true,
-	".cs":     true,
-	".sql":    true,
-	".db":     true,
-	".lock":   true,
-	".gradle": true,
-	".mjs":    true,
-	".cjs":    true,
-	".coffee": true,
-	".dart":   true,
-	".svelte": true,
-	".vue":    true,
-	".nim":    true,
-	".hx":     true,
+	"OrbStack":  true,
+	".orbstack": true,
 }
 
 // Match the shell spinner's centered 2x2 shape in lib/core/ui.sh.

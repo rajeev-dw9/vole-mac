@@ -698,6 +698,32 @@ EOF
     done
 }
 
+@test "the whitelist summary names what was chosen in each mode" {
+    local line mode count want
+    while IFS='|' read -r mode count want; do
+        run env HOME="$HOME/summary-$mode-$count" PROJECT_ROOT="$PROJECT_ROOT" MODE="$mode" COUNT="$count" /bin/bash --noprofile --norc <<'EOF'
+set -euo pipefail
+mkdir -p "$HOME"
+source "$PROJECT_ROOT/lib/manage/whitelist.sh"
+# No custom lines: the defaults hold some that have no menu row.
+load_whitelist() { CURRENT_WHITELIST_PATTERNS=(); }
+paginated_multi_select() {
+    MOLE_SELECTION_RESULT=0
+    [[ "$COUNT" == 1 ]] || MOLE_SELECTION_RESULT=0,1
+}
+manage_whitelist "$MODE"
+EOF
+        [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+        [[ "$output" == *"$want"$'\n'* ]] || { echo "$mode $count: $output"; return 1; }
+        [[ "$mode" != optimize || "$output" != *cache* ]] || { echo "$output"; return 1; }
+    done <<'EOF'
+clean|1|Protected 1 cache
+clean|2|Protected 2 caches
+optimize|1|1 optimize task will be skipped
+optimize|2|2 optimize tasks will be skipped
+EOF
+}
+
 @test "mo clean --whitelist cancel preserves existing file (#807)" {
     whitelist_file="$HOME/.config/vole/whitelist"
     mkdir -p "$(dirname "$whitelist_file")"
@@ -1935,4 +1961,120 @@ echo "E2E_PROTECTED_OK"
 SH
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     [[ "$output" == *"E2E_PROTECTED_OK"* ]] || { echo "$output"; return 1; }
+}
+
+# Print keep/gone for each path (one per line in $2) under the whitelist $1.
+whitelist_verdicts() {
+    mkdir -p "$(dirname "$WHITELIST_PATH")"
+    printf '%s\n' '# vole_whitelist_format=2' "$1" > "$WHITELIST_PATH"
+    run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" PATHS="$2" /bin/bash --noprofile --norc << 'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/core/common.sh"
+# Stands in for Apple's iconv, whose UTF-8-MAC GNU iconv does not have.
+fake_iconv() { python3 -c 'import sys, unicodedata; sys.stdout.buffer.write(unicodedata.normalize("NFD", sys.stdin.buffer.read().decode()).encode())'; }
+ICONV_BSD=fake_iconv
+load_mole_whitelist "$HOME"
+printf 'warning=%s\n' "${WHITELIST_WARNINGS[@]+"${WHITELIST_WARNINGS[@]}"}"
+while IFS= read -r path; do
+    if is_path_whitelisted "$path"; then echo "keep $path"; else echo "gone $path"; fi
+done <<< "$PATHS"
+EOF
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "a whitelist line with a trailing comment still protects its path" {
+    mkdir -p "$HOME/www/a #b"
+    whitelist_verdicts "$(printf '%s\n' '~/www/p2 # keep, see ../notes' '~/www/a #b' '~/www/glob* # mine')" \
+        "$(printf '%s\n' "$HOME/www/p2/node_modules" "$HOME/www/a #b/x" "$HOME/www/a" "$HOME/www/globe/x" "$HOME/www/p3")" || return 1
+    [[ "$output" == *"keep $HOME/www/p2/node_modules"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"keep $HOME/www/a #b/x"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"gone $HOME/www/a"$'\n'* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"keep $HOME/www/globe/x"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"gone $HOME/www/p3"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"warning=Text after # read as a comment: $HOME/www/p2"* ]] || { echo "$output"; return 1; }
+}
+
+@test "saving the whitelist editor keeps a line whose folder is missing for now" {
+    mkdir -p "$(dirname "$WHITELIST_PATH")"
+    printf '%s\n' '# vole_whitelist_format=2' "$HOME/mnt/Ext/proj #2" '~/www/p2 # keep' \
+        '~/Library/Caches/pip/* # wheels' > "$WHITELIST_PATH"
+    run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc << 'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/manage/whitelist.sh"
+check() { if is_path_whitelisted "$2"; then echo "$1 keep $2"; else echo "$1 gone $2"; fi; }
+for round in 1 2; do
+    load_whitelist clean
+    is_whitelisted "$HOME/Library/Caches/pip/*" && echo "$round row checked"
+    check "editor$round" "$HOME/mnt/Ext/proj #2/node_modules"
+    check "editor$round" "$HOME/www/p2/x"
+    save_whitelist_patterns clean "${CURRENT_WHITELIST_PATTERNS[@]}"
+done
+load_mole_whitelist "$HOME"
+check loader "$HOME/mnt/Ext/proj #2/node_modules"
+check loader "$HOME/www/p2/x"
+check loader "$HOME/Library/Caches/pip/http"
+EOF
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"1 row checked"*"2 row checked"* ]] || { echo "$output"; return 1; }
+    [ "$(grep -c ' keep ' <<< "$output")" -eq 7 ] || { echo "$output"; return 1; }
+    # Each line is saved once and as written; a menu row gets its plain pattern,
+    # so that unchecking the row takes the whole line away.
+    grep -qFx "$HOME/mnt/Ext/proj #2" "$WHITELIST_PATH" || { cat "$WHITELIST_PATH"; return 1; }
+    [ "$(grep -c 'www/p2' "$WHITELIST_PATH")" -eq 1 ] || { cat "$WHITELIST_PATH"; return 1; }
+    [ "$(grep 'Caches/pip/' "$WHITELIST_PATH")" = '~/Library/Caches/pip/*' ] || { cat "$WHITELIST_PATH"; return 1; }
+}
+
+@test "a whitelist entry may hold two dots inside a name but not as a folder" {
+    whitelist_verdicts "$(printf '%s\n' '~/Library/Caches/a..b' '~/Library/Caches/../x')" \
+        "$HOME/Library/Caches/a..b" || return 1
+    [[ "$output" == *"keep $HOME/Library/Caches/a..b"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"warning=Path traversal not allowed: $HOME/Library/Caches/../x"* ]] || { echo "$output"; return 1; }
+}
+
+@test "a whitelist entry through a linked folder keeps the physical path" {
+    mkdir -p "$HOME/disk [1]/dev/keepme/target" "$HOME/disk [1]/dev/other"
+    ln -sfn "$HOME/disk [1]/dev" "$HOME/dev"
+    whitelist_verdicts "$(printf '%s\n' '~/dev/keepme' '~/dev/lib*/x')" \
+        "$(printf '%s\n' "$HOME/disk [1]/dev/keepme/target" "$HOME/disk [1]/dev/lib2/x" "$HOME/dev/keepme" "$HOME/disk [1]/dev/other" "$HOME/disk 1/dev/keepme")" || return 1
+    [[ "$output" == *"keep $HOME/disk [1]/dev/keepme/target"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"keep $HOME/disk [1]/dev/lib2/x"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"keep $HOME/dev/keepme"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"gone $HOME/disk [1]/dev/other"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"gone $HOME/disk 1/dev/keepme"* ]] || { echo "$output"; return 1; }
+}
+
+@test "a wildcard before a linked folder still keeps the physical path" {
+    rm -rf "$HOME/dev" "$HOME/disk [1]"
+    mkdir -p "$HOME/disk [1]/dev/keepme" "$HOME/disk [1]/deep/keepme" "$HOME/desk" "$HOME/work/a"
+    ln -sfn "$HOME/disk [1]/dev" "$HOME/dev"
+    ln -sfn "$HOME/disk [1]/deep" "$HOME/work/a/link"
+    whitelist_verdicts "$(printf '%s\n' '~/DE*/keepme' '~/w*/a/link/keep*')" \
+        "$(printf '%s\n' "$HOME/disk [1]/dev/keepme/target" "$HOME/disk [1]/deep/keepme/x" "$HOME/dev/keepme" "$HOME/disk [1]/dev/other" "$HOME/disk 1/dev/keepme")" || return 1
+    [[ "$output" == *"keep $HOME/disk [1]/dev/keepme/target"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"keep $HOME/disk [1]/deep/keepme/x"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"keep $HOME/dev/keepme"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"gone $HOME/disk [1]/dev/other"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"gone $HOME/disk 1/dev/keepme"* ]] || { echo "$output"; return 1; }
+}
+
+@test "whitelist entries under /var and /tmp keep their /private paths and the reverse" {
+    whitelist_verdicts "$(printf '%s\n' /var/log/myapp /private/tmp/keep '/tmp/job*/x')" \
+        "$(printf '%s\n' /private/var/log/myapp/audit.log /var/log/myapp /tmp/keep/a /private/tmp/job1/x /private/var/log/other)" || return 1
+    local path
+    for path in /private/var/log/myapp/audit.log /var/log/myapp /tmp/keep/a /private/tmp/job1/x; do
+        [[ "$output" == *"keep $path"* ]] || { echo "$output"; return 1; }
+    done
+    [[ "$output" == *"gone /private/var/log/other"* ]] || { echo "$output"; return 1; }
+}
+
+@test "a whitelist entry matches the other Unicode form and letter case of an accented name" {
+    local composed=$'Caf\xc3\xa9' decomposed=$'Cafe\xcc\x81' capital=$'CAF\xc3\x89' other=$'Caf\xc3\xa8'
+    local caches="$HOME/Library/Caches" entry
+    for entry in "$composed" "$decomposed"; do
+        whitelist_verdicts "~/Library/Caches/$entry" \
+            "$(printf '%s\n' "$caches/$composed/x" "$caches/$decomposed/x" "$caches/$capital" "$caches/$other" "$caches/Cafe")" || return 1
+        [[ "$output" == *"keep $caches/$composed/x"* && "$output" == *"keep $caches/$decomposed/x"* ]] || { echo "$output"; return 1; }
+        [[ "$output" == *"keep $caches/$capital"* ]] || { echo "$output"; return 1; }
+        [[ "$output" == *"gone $caches/$other"* && "$output" == *"gone $caches/Cafe"* ]] || { echo "$output"; return 1; }
+    done
 }

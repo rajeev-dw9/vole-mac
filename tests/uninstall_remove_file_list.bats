@@ -697,6 +697,67 @@ EOF
     [[ -e "$second" ]]
 }
 
+@test "Ctrl-C during a permanent removal is no success and names what is left" {
+    mkdir -p "$SANDBOX/half"
+    : > "$SANDBOX/half/a"
+    : > "$SANDBOX/half/b"
+    # shellcheck disable=SC2016
+    mole_test_fake_command rm '
+        [[ "$*" == *"/half"* ]] || exec /bin/rm "$@"
+        /bin/rm -f "$SANDBOX/half/a"
+        kill -INT "$RUN_PID"
+        kill -INT $$'
+
+    run env SANDBOX="$SANDBOX" /bin/bash --noprofile --norc <<EOF
+$(prelude)
+export MOLE_DELETE_MODE=permanent RUN_PID=\$\$ MOLE_CURRENT_COMMAND=uninstall
+stop() {
+    local _batch_interrupted=0 rc=0
+    trap '_batch_interrupted=1; return 130' INT
+    mole_delete "$SANDBOX/half" false || rc=\$?
+    trap - INT
+    _mole_log_interrupted_removal
+    echo "RC=\$rc"
+    mole_report_stopped_run "Uninstall stopped" "\$_MOLE_REMOVED_ITEMS" 0
+}
+stop
+EOF
+
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"RC=130"*"no item was removed completely"*"May be partly removed: "*"/half"* ]] || { echo "$output"; return 1; }
+    [[ -e "$SANDBOX/half/b" ]] || return 1
+    grep -q "FAILED $SANDBOX/half (interrupted, may be partly removed)" "$HOME/Library/Logs/vole/operations.log"
+}
+
+@test "Ctrl-C during a Trash batch stops the moves and the rest of the list" {
+    local list="" name
+    for name in a b c d; do
+        : > "$SANDBOX/$name.plist"
+        list+="${list:+$'\n'}$SANDBOX/$name.plist"
+    done
+    mole_test_fake_command mv 'printf "MOVE\n" >&2; /bin/mv "$@"; kill -INT "$RUN_PID"'
+
+    run /bin/bash --noprofile --norc <<EOF
+$(prelude)
+# The harness has its own mover; use the real one, into the throwaway home.
+unset MOLE_TEST_TRASH_DIR MOLE_TEST_NO_AUTH MOLE_TEST_MODE
+export RUN_PID=\$\$
+_batch_interrupted=0
+trap '_batch_interrupted=1' INT
+rc=0
+remove_file_list "$list" "false" || rc=\$?
+printf 'RC=%s MOVED=%s\n' "\$rc" "\$_MOLE_REMOVED_ITEMS"
+EOF
+
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"RC=130 MOVED=1"* ]] || { echo "$output"; return 1; }
+    [[ ! -e "$SANDBOX/a.plist" ]] || return 1
+    for name in b c d; do
+        [[ -e "$SANDBOX/$name.plist" ]] || { echo "$output"; return 1; }
+    done
+    grep -q "TRASHED $SANDBOX/a.plist" "$HOME/Library/Logs/vole/operations.log"
+}
+
 @test "remove_file_list routes Microsoft Word app data per-file and batches ordinary leftovers" {
     local container="$HOME/Library/Containers/com.microsoft.Word"
     local group_container="$HOME/Library/Group Containers/UBF8T346G9.Office"

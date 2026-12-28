@@ -1933,3 +1933,27 @@ PROBE
     out=$(cat "$BATS_TEST_TMPDIR/spinner.out")
     [[ "$out" == *"COUNTS=1:1:2"* ]] || { echo "$out"; return 1; }
 }
+
+@test "the diagnostic and debug logs are private to the user" {
+    # They name project folders. Files an earlier version made are fixed too.
+    local logs="$HOME/Library/Logs/vole" state
+    for state in new old; do
+        rm -rf "$logs"
+        if [[ "$state" == old ]]; then
+            mkdir -p "$logs"
+            : > "$logs/vole.log"
+            : > "$logs/vole_debug_session.log"
+            : > "$logs/vole.log.old"
+            chmod 664 "$logs"/*.log "$logs/vole.log.old"
+        fi
+        run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_NO_AUTH=1 MO_DEBUG=1 /bin/bash --noprofile --norc -c '
+            umask 002
+            source "$PROJECT_ROOT/lib/core/common.sh"
+            unset MOLE_SYS_INFO_LOGGED
+            log_system_info
+            debug_log "keeps ~/Projects/client"'
+        [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+        grep -q "Projects/client" "$logs/vole_debug_session.log" || return 1
+        [ -z "$(find "$logs" -name '*.log*' -perm -040)$(find "$logs" -name '*.log*' -perm -004)" ] || { ls -l "$logs"; return 1; }
+    done
+}

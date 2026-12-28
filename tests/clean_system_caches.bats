@@ -607,6 +607,31 @@ EOF
     rm -rf "$HOME/.config/vole" "$HOME/Library/CloudStorage" "$HOME/Projects" "$HOME/find-calls" "$HOME/find-stub.sh"
 }
 
+@test "project cache grouping starts no process per parent folder" {
+    # Two dirname calls a level made a large Python repository run out of scan
+    # time, and it then offered nothing.
+    local index
+    for ((index = 0; index < 300; index++)); do
+        mkdir -p "$HOME/Projects/big-python/pkg$index/sub/__pycache__"
+    done
+    touch "$HOME/Projects/big-python/pyproject.toml"
+    run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc <<'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/core/common.sh"
+source "$PROJECT_ROOT/lib/clean/caches.sh"
+dirname() { echo DIRNAME >&2; command dirname "$@"; }
+for path in "$HOME/Projects/big-python"/pkg*/sub/__pycache__; do
+    project_cache_group_root "$HOME/Projects" "$path"
+done | sort | uniq -c | sed 's/^ *//'
+project_cache_group_root "$HOME/loose" "$HOME/loose/a/__pycache__"
+EOF
+    rm -rf "$HOME/Projects"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"300 $HOME/Projects/big-python"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"$HOME/loose"* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *DIRNAME* ]] || return 1
+}
+
 @test "clean_project_caches groups pycache directories by project root" {
     mkdir -p "$HOME/Projects/python-app/pkg/__pycache__"
     mkdir -p "$HOME/Projects/python-app/subpkg/__pycache__"
@@ -2316,12 +2341,7 @@ for i in $(seq 1 1000); do
 	printf '%s\n' "$HOME/Projects/app-$i/.next"
 done
 EOF
-	cat > "$fake_bin/dirname" <<'EOF'
-#!/bin/bash
-sleep 0.02
-/usr/bin/dirname "$@"
-EOF
-	chmod +x "$fake_bin/find" "$fake_bin/dirname"
+	chmod +x "$fake_bin/find"
 	local output_file
 	output_file=$(mktemp)
 
@@ -2331,6 +2351,11 @@ set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/caches.sh"
 FIND_BSD=find  # route the scan through the stub
+# Grouping runs in its own shell, which reads the module again: hand it one
+# where every folder check is slow, as on a slow disk.
+printf 'source "%s"\nmole_purge_is_project_root() { sleep 0.02; return 1; }\n' \
+	"$_MOLE_CACHES_MODULE_PATH" > "$HOME/slow-caches.sh"
+_MOLE_CACHES_MODULE_PATH="$HOME/slow-caches.sh"
 SECONDS=0
 scan_rc=0
 scan_project_cache_root "$HOME/Projects" "$OUTPUT_FILE" || scan_rc=$?

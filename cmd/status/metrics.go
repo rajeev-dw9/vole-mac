@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -200,6 +201,9 @@ type ProxyStatus struct {
 }
 
 type BatteryStatus struct {
+	// Name is set only for a source that is not the built-in battery, such as
+	// a UPS, so a reader can tell the two apart.
+	Name       string  `json:"name,omitempty"`
 	Percent    float64 `json:"percent"`
 	Status     string  `json:"status"`
 	TimeLeft   string  `json:"time_left"`
@@ -330,7 +334,7 @@ func NewCollector(options ProcessWatchOptions) *Collector {
 
 		readDesktopPower: readSMCDesktopPower,
 	}
-	c.primeNetworkCounters(time.Now())
+	c.primeNetworkCounters(time.Now)
 	return c
 }
 
@@ -409,8 +413,8 @@ func (c *Collector) collectFast(includeProcesses bool) (MetricsSnapshot, error) 
 		func() (err error) { collected.cpuStats, err = collectCPUFast(); return },
 		func() (err error) { collected.memStats, err = collectMemoryFast(); return },
 		func() (err error) { collected.diskStats, err = collectDisksFast(); return },
-		func() (err error) { collected.diskIO = c.collectDiskIO(now); return nil },
-		func() (err error) { collected.netStats = c.collectNetwork(now); return nil },
+		func() (err error) { collected.diskIO = c.collectDiskIO(time.Now); return nil },
+		func() (err error) { collected.netStats = c.collectNetwork(time.Now); return nil },
 	}
 	if includeProcesses {
 		tasks = append(tasks, func() error { return collectProcessesInto(&collected, c.processNameNeeds()) })
@@ -480,8 +484,8 @@ func (c *Collector) collectFull() (MetricsSnapshot, error) {
 			return
 		},
 
-		func() (err error) { collected.diskIO = c.collectDiskIO(now); return nil },
-		func() (err error) { collected.netStats = c.collectNetworkFull(now); return nil },
+		func() (err error) { collected.diskIO = c.collectDiskIO(time.Now); return nil },
+		func() (err error) { collected.netStats = c.collectNetworkFull(time.Now); return nil },
 		func() error {
 			collected.proxyStats = collectProxy()
 			next.proxy = collected.proxyStats
@@ -761,13 +765,17 @@ func (e processEnrichment) apply(snapshot *MetricsSnapshot) {
 
 var runCmd = func(ctx context.Context, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	// The context kills only the tool itself. A child it left behind keeps
+	// stdout open, and without this Output waits for that child too.
+	cmd.WaitDelay = 500 * time.Millisecond
 	if name == "ps" {
 		cmd.Env = psLocaleEnv()
 	} else {
 		cmd.Env = cLocaleEnv()
 	}
 	output, err := cmd.Output()
-	if err != nil {
+	// ErrWaitDelay means the tool itself succeeded, so its output is whole.
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return "", err
 	}
 	return string(output), nil

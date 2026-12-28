@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -293,7 +292,7 @@ func (m model) viewContent() string {
 						}
 					}
 					entryPrefix := "   "
-					name := truncateMiddle(entry.Name, nameWidth)
+					name := truncateMiddle(displaySafe(entry.Name), nameWidth)
 					paddedName := padName(name, nameWidth)
 					nameSegment := paddedName
 					numColor := ""
@@ -516,7 +515,7 @@ func (m model) deleteNoticeLines() []string {
 	if m.deleteNotice == "" || m.inOverviewMode() || (m.deleteConfirm && m.deleteTarget != nil) {
 		return nil
 	}
-	notice := m.deleteNotice
+	notice := displaySafe(m.deleteNotice)
 	if m.width > 0 {
 		notice = ansi.Wrap(notice, m.width, "/")
 	}
@@ -535,7 +534,7 @@ func (m model) listViewport(isLargeFiles bool) int {
 
 func (m model) writeOverviewStatus(b *strings.Builder) {
 	const prompt = "Select a location to explore:"
-	status := m.status
+	status := displaySafe(m.status)
 	inlineWidth := displayWidth(prompt) + 2 + displayWidth(spinnerFrames[m.spinner]) + 1 + displayWidth(status)
 	if m.width > 0 && inlineWidth > m.width {
 		fmt.Fprintf(b, "%s%s%s\n", colorGray, prompt, colorReset)
@@ -563,7 +562,7 @@ func uninstallCommandForApp(name string) string {
 	if appName == "" {
 		appName = name
 	}
-	if appName == "" || strings.HasPrefix(appName, "-") || strings.IndexFunc(appName, unicode.IsControl) >= 0 {
+	if appName == "" || strings.HasPrefix(appName, "-") || displaySafe(appName) != appName {
 		return "vole uninstall <App>"
 	}
 	if isShellSafeUnquotedAppName(appName) {
@@ -836,7 +835,7 @@ func calculateViewport(termHeight int, isLargeFiles bool) int {
 // writeScanErr wraps the scan error under its indent. The renderer clips each
 // line at the right edge, which hid the reason that follows a long path.
 func (m model) writeScanErr(b *strings.Builder) {
-	msg := m.scanErr
+	msg := displaySafe(m.scanErr)
 	if m.width > 2 {
 		msg = ansi.Wrap(msg, m.width-2, "/")
 	}

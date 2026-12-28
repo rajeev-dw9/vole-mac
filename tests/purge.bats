@@ -535,7 +535,7 @@ set -euo pipefail
 source "$PROJECT_ROOT/lib/clean/project.sh"
 fixture="$HOME/deadline-probes"
 mkdir -p "$fixture/project/build"
-touch "$fixture/project/.git"
+touch "$fixture/project/.git" "$fixture/project/package.json"
 run_with_timeout() {
     printf '%s\n' "$1" >> "$fixture/budgets"
     return 0
@@ -1106,7 +1106,7 @@ EOF
 
 	[ "$status" -eq 0 ] || return 1
 	[[ "$output" == *"Cloud-synced artifacts may also be removed from other devices."* ]] || return 1
-	[[ "$output" == *"vole purge --paths"* ]] || return 1
+	[[ "$output" == *"Use '$(printf '%q' "$PROJECT_ROOT/vole") purge --paths'"* ]] || return 1
 	local warning_count
 	warning_count=$(printf '%s\n' "$output" | grep -cF "Cloud-synced artifacts may also be removed from other devices.")
 	[ "$warning_count" -eq 1 ] || return 1
@@ -2859,7 +2859,7 @@ printf 'RESULT=%s OUTCOME=%s CHECKS=%s\n' "$result" "$PURGE_RUN_OUTCOME" "$check
 EOF
 		[ "$status" -eq 0 ] || { echo "$phase: $output"; return 1; }
 		[[ "$output" == *"RESULT=0 OUTCOME=incomplete CHECKS=$([[ "$phase" == sink ]] && echo 2 || echo 1)"* ]] || { echo "$phase: $output"; return 1; }
-		[[ "$output" == *"Skipped ~/www/first/node_modules ($reason; re-run vole purge to review it again)"* ]] || { echo "$phase: $output"; return 1; }
+		[[ "$output" == *"Skipped ~/www/first/node_modules ($reason; re-run purge to review it again)"* ]] || { echo "$phase: $output"; return 1; }
 		[[ -f "$HOME/www/first/node_modules/file" ]] || return 1
 		[[ ! -e "$HOME/www/second/node_modules" ]] || { echo "$phase: $output"; return 1; }
 	done
@@ -2945,7 +2945,7 @@ echo "SIZE=$(cat "$stats_dir/purge_stats" 2> /dev/null || echo missing)"
 EOF
 
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Skipped ~/www/test-project/node_modules (final removal check failed; re-run vole purge to review it again)"* ]] || return 1
+	[[ "$output" == *"Skipped ~/www/test-project/node_modules (final removal check failed; re-run purge to review it again)"* ]] || return 1
 	[[ "$output" == *"COUNT=0"* ]] || return 1
 	[[ "$output" == *"SIZE=0"* ]]
 }
@@ -3161,7 +3161,7 @@ source "$PROJECT_ROOT/lib/clean/project.sh"
 cloud_root="$HOME/Library/CloudStorage"
 cloud_artifact="$cloud_root/TestProvider/SampleProject/target"
 mkdir -p "$cloud_artifact" "$HOME/.cache/vole"
-touch "$cloud_root/TestProvider/SampleProject/Cargo.toml"
+touch "$cloud_root/TestProvider/SampleProject/Cargo.toml" "$cloud_artifact/.rustc_info.json"
 
 PURGE_SEARCH_PATHS=("$cloud_root")
 scan_purge_targets() { printf '%s\n' "$cloud_artifact" > "$2"; }
@@ -3200,7 +3200,7 @@ cloud_artifact="$cloud_root/TestProvider/CloudProject/target"
 local_root="$HOME/www"
 local_artifact="$local_root/LocalProject/node_modules"
 mkdir -p "$cloud_artifact" "$local_artifact" "$HOME/.cache/vole"
-touch "$cloud_root/TestProvider/CloudProject/Cargo.toml"
+touch "$cloud_root/TestProvider/CloudProject/Cargo.toml" "$cloud_artifact/.rustc_info.json"
 touch "$local_root/LocalProject/package.json"
 
 PURGE_SEARCH_PATHS=("$cloud_root" "$local_root")
@@ -3399,6 +3399,69 @@ done
 EOF
 
 	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "purge keeps a project protected through a wildcard before a linked folder" {
+	local home="$HOME/linked-wildcard" project
+	for project in keepme other; do
+		mkdir -p "$home/disk/dev/$project/node_modules/lib"
+		printf '{}\n' | tee "$home/disk/dev/$project/package.json" > "$home/disk/dev/$project/package-lock.json"
+		printf 'x\n' > "$home/disk/dev/$project/node_modules/lib/index.js"
+		printf '{}\n' > "$home/disk/dev/$project/node_modules/.package-lock.json"
+	done
+	find "$home/disk" -exec touch -h -t 202001010101 {} +
+	ln -s "$home/disk/dev" "$home/dev"
+	mkdir -p "$home/.config/vole"
+	# shellcheck disable=SC2088 # The whitelist expands the tilde itself.
+	printf '%s\n' '~/de*/keepme' > "$home/.config/vole/whitelist"
+	printf '%s\n' "$home/dev" > "$home/.config/vole/purge_paths"
+
+	run env HOME="$home" MOLE_TEST_NO_AUTH=1 "$PROJECT_ROOT/bin/purge.sh" --yes < /dev/null
+
+	[[ ! -e "$home/disk/dev/other/node_modules" ]] || { echo "$output"; return 1; }
+	[[ -f "$home/disk/dev/keepme/node_modules/lib/index.js" ]] || { echo "$output"; return 1; }
+}
+
+@test "a purge stopped by a signal says and logs what it already removed" {
+	local home="$HOME/stopped-purge" signal code log project
+	log="$home/Library/Logs/vole/operations.log"
+	for signal in INT:130 TERM:143; do
+		code="${signal#*:}"
+		rm -rf "$home"
+		for project in a b; do
+			mkdir -p "$home/www/$project/node_modules/lib"
+			printf '{}\n' | tee "$home/www/$project/package.json" > "$home/www/$project/package-lock.json"
+			printf 'x\n' > "$home/www/$project/node_modules/lib/index.js"
+			printf '{}\n' > "$home/www/$project/node_modules/.package-lock.json"
+		done
+		find "$home/www" -exec touch -h -t 202001010101 {} +
+
+		run env HOME="$home" PROJECT_ROOT="$PROJECT_ROOT" MOLE_SKIP_MAIN=1 MOLE_TEST_NO_AUTH=1 SIGNAL="${signal%:*}" \
+			/bin/bash --noprofile --norc <<'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/bin/purge.sh"
+PURGE_SEARCH_PATHS=("$HOME/www")
+removals=0
+_mole_purge_final_remove_guard() {
+    removals=$((removals + 1))
+    [[ $removals -ge 2 ]] || return 0
+    rm() {
+        [[ "$*" != *node_modules* ]] || kill "-$SIGNAL" "$$"
+        command rm "$@"
+    }
+}
+export MOLE_PURGE_YES=1
+start_purge
+perform_purge < /dev/null
+echo UNEXPECTED_CONTINUATION
+EOF
+		[ "$status" -eq "$code" ] || { echo "$status: $output"; return 1; }
+		[[ "$output" != *UNEXPECTED_CONTINUATION* ]] || return 1
+		[[ "$output" == *"Purge stopped · "*" item"*" already removed"* ]] || { echo "$output"; return 1; }
+		grep -q 'purge .*session ended.* [12] items' "$log" || { cat "$log"; return 1; }
+		[ ! -e "$home/.cache/vole/purge_stats" ] || return 1
+		[ ! -e "$home/.cache/vole/purge_count" ] || return 1
+	done
 }
 
 # .NET bin directory detection tests

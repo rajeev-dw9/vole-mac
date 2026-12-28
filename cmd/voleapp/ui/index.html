@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Vole</title>
+<link rel="icon" type="image/png" sizes="64x64" href="/vole-mark.png">
+<link rel="icon" type="image/svg+xml" href="/vole-mark.svg">
+<link rel="stylesheet" href="/app.css">
+<script type="module" src="/js/app.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="app" id="app">
+  <div class="sidebar">
+    <div class="brand">
+      <img src="/vole-mark.svg" width="22" height="22" alt="">
+      <span class="brand-name">Vole</span>
+      <button type="button" class="icon-button" id="menu-button" aria-label="Menu" aria-haspopup="menu" aria-expanded="false"></button>
+    </div>
+    <nav id="nav" aria-label="Pages"></nav>
+  </div>
+  <main class="main" id="main" tabindex="-1"></main>
+</div>
+<div class="toast-region" id="toasts" role="status" aria-live="polite"></div>
+<div class="visually-hidden" id="announcer" role="status" aria-live="polite"></div>
+<noscript><p class="plain-message">Vole needs JavaScript to draw its pages.</p></noscript>
+</body>
+</html>

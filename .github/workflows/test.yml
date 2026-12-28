@@ -1,9 +1,9 @@
 name: Validation
 
 # Vole for macOS. This workflow is the real test of the macOS edition: the
-# fork was prepared on Linux, where the engine cannot run. Push this repository
-# to GitHub (branch `vole` or `main`), open a pull request, or start it from
-# the Actions tab (workflow_dispatch). Nothing here needs a secret.
+# fork was prepared on Linux, where only part of the engine can run. Push this
+# repository to GitHub (branch `vole` or `main`), open a pull request, or start
+# it from the Actions tab (workflow_dispatch). Nothing here needs a secret.
 on:
   push:
     branches: [vole, main]
@@ -96,7 +96,7 @@ jobs:
     # covers macOS 26, so this lane runs only the oldest hosted image. When a
     # newer image goes GA, move the full suite to it and keep this lane on the
     # oldest supported image. The helpers job separately enforces an
-    # LC_BUILD_VERSION minimum of macOS 12 in check_release_minos.sh.
+    # LC_BUILD_VERSION minimum of macOS 13 in check_release_minos.sh.
     strategy:
       matrix:
         os: [macos-15]

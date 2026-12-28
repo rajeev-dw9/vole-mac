@@ -2443,6 +2443,27 @@ EOF
     [[ "$output" == *"1 item,"* ]]
 }
 
+@test "clean_neatdm_stale_segments leaves a segment folder that is a link alone" {
+    local neatdm_dir="$HOME/Library/Application Support/com.NeatDownloadManager"
+    rm -rf "$neatdm_dir" "$HOME/movies-disk"
+    mkdir -p "$neatdm_dir" "$HOME/movies-disk"
+    touch -t 202001010000 "$HOME/movies-disk/seg.x0" "$HOME/movies-disk/movie.mp4"
+    ln -s "$HOME/movies-disk" "$neatdm_dir/12"
+
+    run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" DRY_RUN=false /bin/bash --noprofile --norc << 'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/core/common.sh"
+source "$PROJECT_ROOT/lib/clean/app_caches.sh"
+note_activity() { :; }
+get_file_mtime() { echo 1000; }
+clean_neatdm_stale_segments
+EOF
+
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ -f "$HOME/movies-disk/movie.mp4" ] || return 1
+    [ -L "$neatdm_dir/12" ]
+}
+
 @test "clean_neatdm_stale_segments skips recent segments" {
     local neatdm_dir="$HOME/Library/Application Support/com.NeatDownloadManager"
     rm -rf "$neatdm_dir"

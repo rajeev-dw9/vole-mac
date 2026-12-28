@@ -64,6 +64,7 @@ cleanup() {
         return 0
     fi
     SLIM_CLEANUP_DONE=true
+    mole_restore_tty
     show_cursor
     cleanup_temp_files
     # Close any open slim session opened by this invocation before an early
@@ -74,6 +75,7 @@ cleanup() {
         SLIM_SESSION_OPENED=false
     fi
 }
+mole_save_tty
 trap cleanup EXIT
 slim_install_signal_traps
 

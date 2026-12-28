@@ -277,7 +277,7 @@ run_with_timeout() {
         "$MO_TIMEOUT_PERL_BIN" -e '
             use strict;
             use warnings;
-            use POSIX qw(:sys_wait_h setpgid tcgetpgrp tcsetpgrp);
+            use POSIX qw(:sys_wait_h EINTR SIGINT setpgid tcgetpgrp tcsetpgrp);
             use Time::HiRes qw(time sleep);
 
             my $duration = 0 + shift @ARGV;
@@ -321,7 +321,8 @@ run_with_timeout() {
             # exit status here and let the normal wait loop terminate and reap
             # the whole timed process group.
             my $shutdown_status = 0;
-            $SIG{INT} = sub { $shutdown_status ||= 130; };
+            my $interrupted = 0;
+            $SIG{INT} = sub { $interrupted = 1; $shutdown_status ||= 130; };
             $SIG{TERM} = sub { $shutdown_status ||= 143; };
             $SIG{HUP} = sub { $shutdown_status ||= 129; };
             # Wakes the poll sleep on child exit. Not "IGNORE": that changes reaping.
@@ -334,7 +335,24 @@ run_with_timeout() {
             # SIGTTIN until the timeout expires (issue #1201).
             setpgid($pid, $pid);
             my $tty_handed_off = 0;
+            my ($witness, $witness_wait, $witness_release);
             if (defined $tty_fd && defined $original_pgrp) {
+                # Ctrl-C then reaches only that group, and the exit status of
+                # the command does not show it: pip catches it and exits 1.
+                # A witness in the same group notes the signal. It keeps the
+                # handlers above, holds no output of ours open, and leaves
+                # when this helper closes the pipe or dies.
+                if (pipe($witness_wait, $witness_release)) {
+                    $witness = fork();
+                    if (defined $witness && $witness == 0) {
+                        close $witness_release;
+                        POSIX::close($_) for (0, 1, 2);
+                        1 until defined sysread($witness_wait, my $byte, 1) || $! != EINTR;
+                        POSIX::_exit($interrupted);
+                    }
+                    close $witness_wait;
+                    setpgid($witness, $pid) if defined $witness;
+                }
                 local $SIG{TTOU} = "IGNORE";
                 $tty_handed_off = tcsetpgrp($tty_fd, $pid) == 0 ? 1 : 0;
                 kill "CONT", -$pid if $tty_handed_off;
@@ -352,6 +370,30 @@ run_with_timeout() {
                 tcsetpgrp($tty_fd, $original_pgrp);
             };
 
+            # Did the terminal send Ctrl-C while the command held it? CONT comes
+            # first because Ctrl-Z stops the witness too.
+            my $saw_ctrl_c = 0;
+            my $ask_witness = sub {
+                return $saw_ctrl_c unless defined $witness;
+                close $witness_release;
+                kill "CONT", $witness;
+                my $reaped = waitpid($witness, 0);
+                $saw_ctrl_c = 1
+                    if $reaped == $witness && WIFEXITED($?) && WEXITSTATUS($?) == 1;
+                undef $witness;
+                return $saw_ctrl_c;
+            };
+
+            # Pass Ctrl-C on to the group that owns the terminal again, or the
+            # shell never runs its INT trap, reads the status as an ordinary
+            # failure and carries on deleting. This helper dies of the signal
+            # too, which stops a shell with no trap.
+            my $pass_on_interrupt = sub {
+                $SIG{INT} = "DEFAULT";
+                kill "INT", -$original_pgrp;
+                exit 130;
+            };
+
             my $terminate_child = sub {
                 my $sent = kill "TERM", -$pid;
                 kill "TERM", $pid unless $sent;
@@ -363,6 +405,8 @@ run_with_timeout() {
                     sleep 0.1;
                 }
 
+                # KILL takes the witness along, so ask it first.
+                $ask_witness->();
                 $sent = kill "KILL", -$pid;
                 kill "KILL", $pid unless $sent;
                 waitpid($pid, 0);
@@ -377,7 +421,15 @@ run_with_timeout() {
                 my $result = waitpid($pid, WNOHANG);
                 if ($result == $pid) {
                     my $status = $?;
+                    my $had_tty = $tty_handed_off;
                     $restore_tty->();
+                    my $ctrl_c = $ask_witness->();
+                    if ($had_tty
+                        && ($ctrl_c
+                            || (WIFSIGNALED($status) && WTERMSIG($status) == SIGINT)
+                            || (WIFEXITED($status) && WEXITSTATUS($status) == 130))) {
+                        $pass_on_interrupt->();
+                    }
                     if (WIFEXITED($status)) {
                         exit WEXITSTATUS($status);
                     }
@@ -398,8 +450,10 @@ run_with_timeout() {
                 }
 
                 if (time() >= $deadline) {
+                    my $had_tty = $tty_handed_off;
                     $terminate_child->();
                     $restore_tty->();
+                    $pass_on_interrupt->() if $ask_witness->() && $had_tty;
                     exit 124;
                 }
 

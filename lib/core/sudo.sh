@@ -77,7 +77,7 @@ _mole_touchid_hint() {
     local enrolled=""
     enrolled=$(run_with_timeout "$MOLE_TIMEOUT_QUICK_DETECT_SEC" bioutil -c 2> /dev/null) || return 0
     [[ "$enrolled" =~ [1-9][0-9]*\ biometric\ template ]] || return 0
-    echo -e "${GRAY}Tip: run ${NC}vole touchid${GRAY} to use Touch ID instead of the password${NC}"
+    echo -e "${GRAY}Tip: run ${NC}$(mole_cli_name) touchid${GRAY} to use Touch ID instead of the password${NC}"
 }
 
 _request_password() {
@@ -100,6 +100,13 @@ _request_password() {
     return 1
 }
 
+# Opening the terminal is the only test that counts: /dev/tty is mode 0666, so
+# -r and -w pass for a launchd job or an automation tool that has no terminal.
+_mole_tty_opens() {
+    [[ "$1" == /* ]] || return 1
+    { : < "$1" > "$1"; } 2> /dev/null
+}
+
 request_sudo_access() {
     local prompt_msg="${1:-Admin access required}"
 
@@ -117,9 +124,9 @@ request_sudo_access() {
     local tty_path="/dev/tty"
     local is_gui_mode=false
 
-    if [[ ! -r "$tty_path" || ! -w "$tty_path" ]]; then
-        tty_path=$(tty 2> /dev/null || echo "")
-        if [[ -z "$tty_path" || ! -r "$tty_path" || ! -w "$tty_path" ]]; then
+    if ! _mole_tty_opens "$tty_path"; then
+        tty_path=$(tty 2> /dev/null) || tty_path=""
+        if ! _mole_tty_opens "$tty_path"; then
             is_gui_mode=true
         fi
     fi
@@ -136,12 +143,16 @@ request_sudo_access() {
         # could break out and run `do shell script`.
         local escaped_msg=""
         mole_applescript_escape escaped_msg "$prompt_msg"
+        # Nobody may be there to answer a scheduled run, so the dialog closes
+        # itself; that reads as an empty answer. `|| true`: a cancelled dialog
+        # must reach the message below under errexit too.
         local password
-        password=$(osascript -e "display dialog \"$escaped_msg\" default answer \"\" with title \"Vole\" with icon caution with hidden answer" -e 'text returned of result' 2> /dev/null)
+        password=$(osascript -e "display dialog \"$escaped_msg\" default answer \"\" with title \"Vole\" with icon caution with hidden answer giving up after 120" -e 'text returned of result' 2> /dev/null) || true
 
         if [[ -z "$password" ]]; then
-            # User cancelled the dialog
+            # Cancelled, timed out, or no dialog can be shown (SSH, no login)
             unset password
+            echo "Admin access needs a terminal or an answer in the password dialog" >&2
             return 1
         fi
 

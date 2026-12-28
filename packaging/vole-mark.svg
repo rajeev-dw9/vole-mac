@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 48 48">
+  <!-- A V whose right arm is cut: the pale tip is the part removed. -->
+  <rect width="48" height="48" rx="10" fill="#1D4F91"/>
+  <path d="M8 10.500h10.600l5.300 14 2.700-7h10.600L29 39.200h-9.600z" fill="#FFFFFF"/>
+  <path d="M29.200 10.500h10.800l-1.700 4.600H27.400z" fill="#9DBDE6"/>
+</svg>

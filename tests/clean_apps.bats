@@ -4757,6 +4757,59 @@ EOF
     [[ "$output" != *"Skipping protected"* ]] || return 1
 }
 
+@test "clean_orphaned_system_services previews a helper together with its listed registration" {
+    # The real run removes the plist first and then its helper, so the preview
+    # must name both. A plist the preview does not list still keeps the helper.
+    [[ -d /Library/LaunchDaemons ]] || skip "needs the system LaunchDaemons folder"
+    local surviving expected
+    for surviving in false true; do
+        run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_MODE=0 MOLE_TEST_NO_AUTH=0 DRY_RUN=true \
+            SURVIVING="$surviving" /bin/bash --noprofile --norc <<'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/core/common.sh"
+source "$PROJECT_ROOT/lib/clean/apps.sh"
+scan_installed_apps() { : > "$1"; }
+start_section_spinner() { :; }
+stop_section_spinner() { :; }
+note_activity() { :; }
+debug_log() { :; }
+should_protect_path() { return 1; }
+bundle_has_installed_app() { return 1; }
+mole_spotlight_answers_bundle_queries() { return 0; }
+
+tmp_dir=$(mktemp -d)
+helper="/Library/PrivilegedHelperTools/com.example.helper"
+listed="$tmp_dir/com.example.helper.plist"
+other="$tmp_dir/com.example.other.plist"
+: > "$listed"
+: > "$other"
+EXPORT_LIST_FILE="$tmp_dir/clean-list.txt"
+: > "$EXPORT_LIST_FILE"
+_mole_materialize_bounded_sudo_find() { : > "$1"; }
+sudo() { return 0; }
+# Define the function-local helpers without discovering candidates.
+clean_orphaned_system_services
+_plist_binary_path() { printf '%s\n' "$helper"; }
+_mole_materialize_bounded_sudo_find() {
+    [[ "$3" == "/Library/LaunchDaemons" ]] || return 0
+    printf '%s\0' "$listed" > "$1"
+    [[ "$SURVIVING" != "true" ]] || printf '%s\0' "$other" >> "$1"
+}
+rc=0
+_orphan_service_helper_is_unreferenced "$helper" $((SECONDS + 30)) || rc=$?
+printf 'BEFORE=%s\n' "$rc"
+_ORPHAN_PREVIEW_LISTED=("$listed")
+rc=0
+_orphan_service_helper_is_unreferenced "$helper" $((SECONDS + 30)) || rc=$?
+printf 'AFTER=%s\n' "$rc"
+EOF
+        [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+        expected=0
+        [[ "$surviving" != "true" ]] || expected=1
+        [[ "$output" == *"BEFORE=1"*"AFTER=$expected"* ]] || { echo "$surviving: $output"; return 1; }
+    done
+}
+
 @test "clean_orphaned_system_services dry-run writes orphan paths to the export list (#1210)" {
     # MOLE_TEST_NO_AUTH=0 overrides CI default so the function executes.
     run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_MODE=0 MOLE_TEST_NO_AUTH=0 DRY_RUN=true /bin/bash --noprofile --norc <<'EOF'
@@ -4802,7 +4855,7 @@ cat "$EXPORT_LIST_FILE"
 EOF
 
     [ "$status" -eq 0 ]
-    [[ "$output" == *"found dry"* ]] || return 1
+    [[ "$output" == *"Orphaned services · "*"1 found dry"* ]] || return 1
     [[ "$output" == *"com.example.exported.orphan.plist  # "* ]] || return 1
 }
 

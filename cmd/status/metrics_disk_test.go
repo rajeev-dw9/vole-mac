@@ -1325,3 +1325,44 @@ func TestCollectTrashSizeSkipsBackoffWhenTrashChangesDuringScan(t *testing.T) {
 		t.Fatalf("after mid-scan mutation = (%d, %t), scans=%d; want (768, false), scans=2", gotSize, gotApprox, scans)
 	}
 }
+
+func TestFinderDiskSpaceAcceptsEveryDecimalSeparatorAndCachesFailures(t *testing.T) {
+	t.Setenv("MOLE_TEST_MODE", "")
+	t.Setenv("MOLE_TEST_NO_AUTH", "")
+	origRunCmd, origCachedAt, origFree, origTotal := runCmd, finderDiskCachedAt, finderDiskFree, finderDiskTotal
+	t.Cleanup(func() {
+		runCmd, finderDiskCachedAt, finderDiskFree, finderDiskTotal = origRunCmd, origCachedAt, origFree, origTotal
+	})
+	for _, tc := range []struct {
+		output string
+		ok     bool
+	}{
+		{"3,24892202048E+11, 4,94384795648E+11\n", true},
+		{"3.24892202048E+11, 4.94384795648E+11\n", true},
+		{"324892202048, 494384795648\n", true},
+		{"324892202048", false},
+		{"missing value, 494384795648", false},
+	} {
+		runs := 0
+		runCmd = func(context.Context, string, ...string) (string, error) {
+			runs++
+			return tc.output, nil
+		}
+		// An expired older answer must not come back as a new one.
+		finderDiskCachedAt, finderDiskFree, finderDiskTotal = time.Time{}, 1, 2
+		free, total, err := getFinderStartupDiskFreeBytes()
+		if tc.ok && (err != nil || free != 324892202048 || total != 494384795648) {
+			t.Errorf("%q = %d, %d, %v", tc.output, free, total, err)
+		}
+		if !tc.ok && err == nil {
+			t.Errorf("%q was accepted", tc.output)
+		}
+		free, total, _ = getFinderStartupDiskFreeBytes()
+		if !tc.ok && (free != 0 || total != 0) {
+			t.Errorf("%q: stale %d, %d served after a failure", tc.output, free, total)
+		}
+		if runs != 1 {
+			t.Errorf("%q: osascript ran %d times, want 1", tc.output, runs)
+		}
+	}
+}

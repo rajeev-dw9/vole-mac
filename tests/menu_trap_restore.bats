@@ -169,6 +169,25 @@ EOF
     [ "$status" -eq 0 ]
 }
 
+@test "Ctrl-C and TERM end a waiting prompt and leave the terminal usable" {
+    command -v python3 > /dev/null 2>&1 || skip "python3 not available"
+    run python3 "$PROJECT_ROOT/tests/prompt_interrupt_pty.py" interrupt
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "quitting a pager before Vole ends leaves the terminal usable" {
+    command -v python3 > /dev/null 2>&1 || skip "python3 not available"
+    command -v less > /dev/null 2>&1 || skip "less not available"
+    run python3 "$PROJECT_ROOT/tests/prompt_interrupt_pty.py" pager
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "installer menu keeps its title, count and cursor on screen in a narrow terminal" {
+    command -v python3 > /dev/null 2>&1 || skip "python3 not available"
+    run python3 "$PROJECT_ROOT/tests/prompt_interrupt_pty.py" installer-menu
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
 @test "menu controls hide secondary hints before wrapping and reserve their actual rows" {
     run env PROJECT_ROOT="$PROJECT_ROOT" python3 <<'PY'
 import os

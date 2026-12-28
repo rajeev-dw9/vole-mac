@@ -119,7 +119,7 @@ func (e *scanDirEntry) actualSize(fullPath string) (int64, time.Time, error) {
 		return 0, time.Time{}, e.err
 	}
 	if e.bulkOK {
-		return min(e.allocBytes, e.size), e.bulkAccessTime(), nil
+		return e.allocBytes, e.bulkAccessTime(), nil
 	}
 	info, err := e.fileInfo(fullPath)
 	if err != nil {
@@ -141,7 +141,7 @@ func (e *scanDirEntry) countableSize(fullPath string, seen *sync.Map) (int64, fi
 		return size, attr, getLastAccessTimeFromInfo(info), nil
 	}
 
-	size := min(e.allocBytes, e.size)
+	size := e.allocBytes
 	lastAccess := e.bulkAccessTime()
 	if seen == nil {
 		return size, fileSizeIndependent, lastAccess, nil

@@ -79,6 +79,27 @@ EOF
 	[[ -f "$HOME/Downloads/Foo-1.2.dmg" && -f "$HOME/Downloads/bar.pkg" ]]
 }
 
+@test "installer without a terminal prints names whole" {
+	local name="Docker Desktop Installer 4.30.0"
+	printf 'dmg' > "$HOME/Downloads/$name (Apple Silicon).dmg"
+	printf 'dmg' > "$HOME/Downloads/$name (Apple Chip Intel).dmg"
+
+	# shellcheck disable=SC2016
+	run env HOME="$HOME" TERM="$TERM" MOLE_TEST_MODE=1 /bin/bash -euo pipefail -c '
+		source "$1"
+		installer_file_size_bytes() { printf "612400000\n"; }
+		MOLE_TEST_MODE=0 MOLE_DRY_RUN=1
+		perform_installers || [[ $? -eq 2 ]]
+	' bash "$PROJECT_ROOT/bin/installer.sh" < /dev/null
+
+	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
+	# The app reads these rows as "  name  SIZE | source".
+	local kind
+	for kind in "Apple Silicon" "Apple Chip Intel"; do
+		grep -qE "^  $name \($kind\)\.dmg +612\.4MB \| Downloads$" <<< "$output" || { echo "$output"; return 1; }
+	done
+}
+
 @test "installer without a terminal lists, asks for a terminal and removes nothing" {
 	printf 'dmg' > "$HOME/Downloads/Foo-1.2.dmg"
 
@@ -86,9 +107,21 @@ EOF
 
 	[ "$status" -eq 0 ] || return 1
 	[[ "$output" == *"Foo-1.2.dmg"* ]] || return 1
-	[[ "$output" == *"Run vole installer in a terminal to choose files."* ]] || return 1
+	[[ "$output" == *"Run $(printf '%q' "$PROJECT_ROOT/vole") installer in a terminal to choose files."* ]] || return 1
 	[[ "$output" != *"Select Installers"* ]] || return 1
 	[[ -f "$HOME/Downloads/Foo-1.2.dmg" ]]
+}
+
+@test "installer does not offer iCloud files that Vole refuses to delete" {
+	local icloud="$HOME/Library/Mobile Documents/com~apple~CloudDocs/Downloads"
+	mkdir -p "$icloud"
+	printf 'dmg' > "$icloud/Cloudy-1.0.dmg"
+
+	run env HOME="$HOME" TERM="xterm-256color" "$PROJECT_ROOT/bin/installer.sh" --dry-run < /dev/null
+
+	rm -rf "$HOME/Library/Mobile Documents"
+	[ "$status" -eq 0 ] || return 1
+	[[ "$output" != *"Cloudy"* ]] || { echo "$output"; return 1; }
 }
 
 @test "installer without a terminal reports an empty scan once" {
@@ -350,11 +383,54 @@ EOF
         printf "deleted=%s failed=%s freed=%s\n" "$total_deleted" "${total_delete_failed:-0}" "$estimated_freed_bytes"
         [[ ! -e "$2" ]] || return 1
         [[ ! -e "$3" ]] || return 1
-        grep -F "[installer] REMOVED $2" "$HOME/Library/Logs/vole/operations.log" > /dev/null
+        grep -F "REMOVED $2" "$HOME/Library/Logs/vole/operations.log" | grep "\\[installer run=" > /dev/null
     ' bash "$PROJECT_ROOT/bin/installer.sh" "$first" "$second"
 
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"deleted=2 failed=0"* ]]
+}
+
+@test "each installer run is its own finished entry in history" {
+	local log="$HOME/Library/Logs/vole/operations.log" run_no
+	rm -f "$log"
+	for run_no in 1 2; do
+		# shellcheck disable=SC2016
+		run env HOME="$HOME" TERM="$TERM" MOLE_TEST_MODE=1 MO_NO_OPLOG=0 /bin/bash -c '
+			source "$1"
+			MOLE_SELECTION_RESULT=0
+			build_installer_delete_plan() { INSTALLER_DELETE_PATHS=(/x.dmg); INSTALLER_DELETE_SIZES=(3145728); }
+			execute_installer_delete_plan() { total_deleted=1; estimated_freed_bytes=3145728; }
+			delete_selected_installers < <(printf "\n")
+		' bash "$PROJECT_ROOT/bin/installer.sh"
+		[ "$status" -eq 0 ] || { echo "$output"; return 1; }
+	done
+	[ "$(grep -c 'installer run=.* session started at' "$log")" -eq 2 ] || { cat "$log"; return 1; }
+	[ "$(grep -c 'installer run=.* session ended at .*, 1 items, 3.*MB' "$log")" -eq 2 ] || { cat "$log"; return 1; }
+
+	# A cancelled prompt changes nothing and leaves no entry.
+	rm -f "$log"
+	# shellcheck disable=SC2016
+	run env HOME="$HOME" TERM="$TERM" MOLE_TEST_MODE=1 MO_NO_OPLOG=0 /bin/bash -c '
+		source "$1"
+		MOLE_SELECTION_RESULT=0
+		build_installer_delete_plan() { INSTALLER_DELETE_PATHS=(/x.dmg); INSTALLER_DELETE_SIZES=(3); }
+		delete_selected_installers < <(printf q)
+	' bash "$PROJECT_ROOT/bin/installer.sh"
+	[ "$status" -ne 0 ] || return 1
+	[ ! -s "$log" ]
+}
+
+@test "installer rows fit narrow terminals" {
+	# shellcheck disable=SC2016
+	run env HOME="$HOME" TERM="$TERM" MOLE_TEST_MODE=1 /bin/bash -c '
+		source "$1"
+		for columns in 40 60 65 80; do
+			row=$(format_installer_display "A-very-long-installer-name-that-never-fits-anywhere.dmg" "1023.5MB" "Downloads" "$columns")
+			# Cursor and checkbox take four more columns.
+			[[ $((${#row} + 4)) -le $columns ]] || { echo "$columns: $((${#row} + 4))"; exit 1; }
+		done
+	' bash "$PROJECT_ROOT/bin/installer.sh"
+	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
 }
 
 @test "delete_selected_installers records protected-path failures" {

@@ -355,3 +355,42 @@ EOF
         [[ "$hints" == "$expected" ]] || { echo "case=$case_spec hints=$hints $output"; return 1; }
     done
 }
+
+@test "request_sudo_access offers the dialog when no terminal is attached" {
+    # /dev/tty is mode 0666, so a permission test passes without a terminal.
+    # A new session has none, as under launchd or an automation tool.
+    local answer expected_rc
+    for answer in secret ""; do
+        expected_rc=0
+        [[ -n "$answer" ]] || expected_rc=1
+        # shellcheck disable=SC2016 # The inner bash expands these, not this one.
+        run env ANSWER="$answer" python3 -c 'import subprocess, sys; sys.exit(subprocess.run(sys.argv[1:], start_new_session=True, stdin=subprocess.DEVNULL).returncode)' \
+            /bin/bash -c '
+            unset MOLE_TEST_MODE MOLE_TEST_NO_AUTH
+            source "'"$PROJECT_ROOT"'/lib/core/common.sh"
+            source "'"$PROJECT_ROOT"'/lib/core/sudo.sh"
+            sudo() {
+                case "$1" in
+                    -n) return 1 ;;
+                    -S) [[ "$(cat)" == secret ]] ;;
+                    *) return 0 ;;
+                esac
+            }
+            osascript() {
+                echo "DIALOG $*" >&3
+                [[ -n "$ANSWER" ]] || return 1
+                printf "%s\n" "$ANSWER"
+            }
+            _request_password() { echo "TERMINAL PROMPT"; }
+            exec 3>&1
+            rc=0
+            request_sudo_access "Admin access required" || rc=$?
+            echo "RC=$rc"
+        '
+        [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+        [[ "$output" == *"RC=$expected_rc"* ]] || { echo "$output"; return 1; }
+        [[ "$output" == *"DIALOG "*"Admin access required"*"giving up after"* ]] || { echo "$output"; return 1; }
+        [[ "$output" != *"TERMINAL PROMPT"* && "$output" != *"/dev/tty:"* ]] || { echo "$output"; return 1; }
+        [[ -n "$answer" || "$output" == *"Admin access needs a terminal"* ]] || { echo "$output"; return 1; }
+    done
+}

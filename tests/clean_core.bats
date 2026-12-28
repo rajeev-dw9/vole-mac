@@ -1104,7 +1104,7 @@ EOF
     run_clean_dry_run
     [ "$status" -eq 0 ]
     [[ "$output" == *"Dry Run Mode"* ]] || return 1
-    [[ "$output" == *"sudo -v && vole clean --dry-run"* ]] || return 1
+    [[ "$output" == *"sudo -v && "*"vole clean --dry-run"* ]] || return 1
     [[ "$output" != *"system preview included"* ]]
 }
 
@@ -1131,7 +1131,7 @@ MOCK
 
     run_clean_dry_run
     [ "$status" -eq 0 ]
-    [[ "$output" == *"sudo -v && vole clean --dry-run"* ]] || return 1
+    [[ "$output" == *"sudo -v && "*"vole clean --dry-run"* ]] || return 1
     [[ "$output" != *"sudo should not be called"* ]]
 }
 
@@ -1646,6 +1646,31 @@ PLIST
     [ "$output" -eq 1 ]
 }
 
+@test "vole clean --dry-run leaves out a cache folder linked into documents and counts a commented line once" {
+    local updater="$HOME/Library/Application Support/Google/GoogleUpdater"
+    mkdir -p "$HOME/Documents/b2" "$HOME/moved-cache" "$updater" "$HOME/Library/Application Support/Code"
+    # Over 1MB, so that a listed row would also show a size.
+    head -c 2000000 /dev/zero > "$HOME/Documents/b2/novel.txt"
+    echo "cache" > "$HOME/moved-cache/data.bin"
+    ln -s "$HOME/Documents/b2" "$updater/crx_cache"
+    # A cache moved elsewhere through a link is still listed.
+    ln -s "$HOME/moved-cache" "$HOME/Library/Application Support/Code/CachedData"
+    printf '%s\n' '# vole_whitelist_format=2' '~/www/p2 # keep' > "$HOME/.config/vole/whitelist"
+
+    set_mock_host_toolchains
+    printf '#!/bin/bash\nexit 1\n' > "$MOCK_TOOLCHAIN_BIN/pgrep"
+    chmod +x "$MOCK_TOOLCHAIN_BIN/pgrep"
+    run env HOME="$HOME" MOLE_TEST_MODE=0 \
+        PATH="$MOCK_TOOLCHAIN_BIN:$PATH" "$PROJECT_ROOT/vole" clean --dry-run
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *" core + 1 custom patterns active"* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *"GoogleUpdater CRX cache"* ]] || { echo "$output"; return 1; }
+
+    local list="$HOME/.config/vole/clean-list.txt"
+    ! grep -q "crx_cache\|novel.txt" "$list" || { cat "$list"; return 1; }
+    grep -q "Code/CachedData/data.bin" "$list" || { cat "$list"; return 1; }
+}
+
 @test "mo clean --dry-run keeps container totals and preview paths consistent (#1282)" {
     # This assertion depends on an exact total. Give it a private HOME so
     # hidden directories left by earlier cases cannot add cleanup candidates.
@@ -1873,7 +1898,7 @@ DRY_RUN=true
 sep=$'\x1f'
 nl=$'\n'
 record() {
-    printf '%s\0%s\0%s\0%s\0%s\0%s\0' "$1" "$2" "$3" "$4" "Section" "$5" \
+    printf '%s\0%s\0%s\0%s\0%s\0%s\0' "$1" "$2" "$3" "$4" "${6:-Section}" "$5" \
         >> "$CLEAN_PREVIEW_LEDGER_FILE"
 }
 render_case() {
@@ -1892,6 +1917,14 @@ render_case() {
         # A child whose last component is a newline, directly after a slash.
         record "path:/t" 100 1 true "/t"
         record "path:/t/$nl" 30 1 true "/t/$nl"
+    elif [[ "$case_name" == "shared" ]]; then
+        # Two areas remove /s: the later one, which may be the only one chosen,
+        # names it too, once, and it counts once.
+        record "path:/s" 100 2 true "/s" "User caches"
+        record "path:/s" 100 2 true "/s" "User caches"
+        record "path:/s" 100 2 true "/s" "Apps"
+        record "path:/s" 100 2 true "/s" "Apps"
+        record "path:/s/in" 10 1 true "/s/in" "Apps"
     else
         record "path:/p" 100 1 true "/p"
         record "path:/p/q" 0 3 false "/p/q"
@@ -1903,6 +1936,7 @@ render_case() {
 }
 render_case perl mixed
 render_case perl covered
+render_case perl shared
 # No perl at all: neither the system perl timeout.sh resolved nor a PATH one.
 MO_TIMEOUT_PERL_BIN=""
 command() {
@@ -1913,6 +1947,10 @@ command() {
 }
 render_case bash mixed
 render_case bash covered
+render_case bash shared
+cmp "$HOME/shared-perl.ledger" "$HOME/shared-bash.ledger" && echo SHARED_LEDGER_EQUAL
+grep -v '^#' "$HOME/shared-perl.txt" | tr '\n' '|'
+echo
 cmp "$HOME/mixed-perl.ledger" "$HOME/mixed-bash.ledger" && echo MIXED_LEDGER_EQUAL
 cmp "$HOME/covered-perl.ledger" "$HOME/covered-bash.ledger" && echo COVERED_LEDGER_EQUAL
 cmp <(grep -v '^#' "$HOME/mixed-perl.txt") <(grep -v '^#' "$HOME/mixed-bash.txt") && echo MIXED_PREVIEW_EQUAL
@@ -1931,6 +1969,9 @@ EOF
         [[ "$output" == *"$engine mixed TOTAL_KB=600 ITEMS=6 PARTIAL=true"* ]] || return 1
         [[ "$output" == *"$engine covered TOTAL_KB=100 ITEMS=1 PARTIAL=false"* ]] || return 1
     done
+    [[ "$output" == *"perl shared TOTAL_KB=100 ITEMS=2 PARTIAL=false"* ]] || return 1
+    [[ "$output" == *"SHARED_LEDGER_EQUAL"* ]] || return 1
+    [[ "$output" == *"=== User caches ===|/s  # 102KB, 2 items||=== Apps ===|/s  # 102KB, 2 items, counted under /s|/s/in  # 10KB, counted under /s|"* ]] || { echo "$output"; return 1; }
     [[ "$output" == *"MIXED_LEDGER_EQUAL"* ]] || return 1
     [[ "$output" == *"COVERED_LEDGER_EQUAL"* ]] || return 1
     [[ "$output" == *"MIXED_PREVIEW_EQUAL"* ]] || return 1
@@ -3073,4 +3114,189 @@ EOF
     [ "$status" -eq 0 ]
     [[ "$output" != *"was refused"* ]] || return 1
     [ -z "$(find "$caches" -name '.vole-write-check.*' -print -quit)" ]
+}
+
+@test "clean --skip-section leaves out exactly the named sections" {
+    run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_MODE=0 MOLE_TEST_NO_AUTH=1 \
+        /bin/bash --noprofile --norc <<'SCRIPT'
+set -euo pipefail
+source "$PROJECT_ROOT/bin/clean.sh"
+WHITELIST_PATTERNS=()
+WHITELIST_WARNINGS=()
+IS_M_SERIES=true
+check_tcc_permissions() { :; }
+start_legacy_analyzer_cache_sweep() { :; }
+refuse_cleanup_without_write_access() { :; }
+adopt_sudo_session() { return 0; }
+start_project_cache_prefetch() { echo PREFETCH; }
+for fn in clean_deep_system clean_local_snapshots clean_user_essentials clean_finder_metadata \
+    clean_app_caches clean_browsers run_cloud_and_office_cleanup clean_developer_tools \
+    clean_user_gui_applications clean_virtualization_tools clean_application_support_logs \
+    clean_orphaned_app_data clean_orphaned_system_services clean_orphaned_container_stubs \
+    show_user_launch_agent_hint_notice clean_cached_device_firmware \
+    clean_time_machine_failed_backups check_large_file_candidates show_project_artifact_hint_notice; do
+    eval "$fn() { echo RAN:$fn; }"
+done
+safe_clean() { :; }
+main --dry-run --skip-section "System" --skip-section "Developer tools" \
+    --skip-section "Cloud & Office" --skip-section "Apple Silicon updates" --skip-section "System"
+SCRIPT
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    local gone
+    for gone in clean_deep_system clean_developer_tools run_cloud_and_office_cleanup PREFETCH "➤ System" "➤ Apple Silicon" "system preview included"; do
+        [[ "$output" != *"$gone"* ]] || { echo "ran $gone: $output"; return 1; }
+    done
+    [[ "$output" == *"Left out: System, Developer tools, Cloud & Office, Apple Silicon updates"* ]] || { echo "$output"; return 1; }
+    for gone in clean_user_essentials clean_browsers clean_user_gui_applications check_large_file_candidates show_project_artifact_hint_notice; do
+        [[ "$output" == *"RAN:$gone"* ]] || { echo "missing $gone: $output"; return 1; }
+    done
+}
+
+# A real run: the rows of a left-out section must outlive the broader sweeps.
+@test "clean --skip-section keeps what the section lists from the broader sweeps" {
+    local home="$BATS_TEST_TMPDIR/skip-owned" name
+    local caches="$home/Library/Caches" support="$home/Library/Application Support"
+    for name in Chromium BraveSoftware Dia Orion zen company.thebrowser.Browser com.operasoftware.Opera \
+        Yarn pip go-build org.swift.swiftpm com.ordinary.app SentryCrash; do
+        mkdir -p "$caches/$name/data"
+        printf x > "$caches/$name/data/f"
+    done
+    mkdir -p "$support/Vivaldi/GPUCache" "$support/Other/GPUCache"
+    touch "$support/Vivaldi/GPUCache/f" "$support/Other/GPUCache/f"
+    run env HOME="$home" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_NO_AUTH=1 /bin/bash --noprofile --norc <<'SCRIPT'
+set -euo pipefail
+source "$PROJECT_ROOT/bin/clean.sh"
+DRY_RUN=false
+skip_clean_section "Browsers"
+skip_clean_section "Developer tools"
+clean_trash() { :; }
+pgrep() { return 1; }
+lsof() { return 1; }
+app_support_dir_in_use() { return 1; }
+start_section "User essentials"
+clean_user_essentials
+end_section
+clean_application_support_logs
+SCRIPT
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    for name in Chromium BraveSoftware Dia Orion zen company.thebrowser.Browser com.operasoftware.Opera \
+        Yarn pip go-build org.swift.swiftpm SentryCrash; do
+        [ -e "$caches/$name/data/f" ] || { echo "lost $name: $output"; return 1; }
+    done
+    [ -e "$support/Vivaldi/GPUCache/f" ] || { echo "$output"; return 1; }
+    # The sections still ticked do their work.
+    [ ! -e "$caches/com.ordinary.app" ] || { echo "$output"; return 1; }
+    [ ! -e "$support/Other/GPUCache/f" ] || { echo "$output"; return 1; }
+}
+
+@test "the sandbox sweep keeps the containers of a left-out section" {
+    local home="$BATS_TEST_TMPDIR/skip-containers" name
+    for name in com.microsoft.Word com.tencent.QQMusicMac com.ordinary.app; do
+        mkdir -p "$home/Library/Containers/$name/Data/Library/Caches/w"
+    done
+    run env HOME="$home" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_NO_AUTH=1 /bin/bash --noprofile --norc <<'SCRIPT'
+set -euo pipefail
+source "$PROJECT_ROOT/bin/clean.sh"
+skip_clean_section "Apps & utilities"
+skip_clean_section "Cloud & Office"
+process_container_cache() { echo "SWEPT:${1##*/}"; }
+clean_app_caches
+SCRIPT
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"SWEPT:com.ordinary.app"* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *"SWEPT:com.microsoft.Word"* && "$output" != *"SWEPT:com.tencent.QQMusicMac"* ]] || { echo "$output"; return 1; }
+}
+
+@test "clean --skip-section App leftovers keeps caches and logs of apps that are gone" {
+    local home="$BATS_TEST_TMPDIR/skip-leftovers" name
+    for name in com.gone.app com.here.app com.recent.app; do
+        mkdir -p "$home/Library/Caches/$name"
+        printf x > "$home/Library/Caches/$name/f"
+    done
+    mkdir -p "$home/Library/Logs/JetBrains" "$home/Library/Logs/com.gone.app" "$home/Library/Logs/OrdinaryApp"
+    run env HOME="$home" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_NO_AUTH=1 /bin/bash --noprofile --norc <<'SCRIPT'
+set -euo pipefail
+source "$PROJECT_ROOT/bin/clean.sh"
+scan_installed_apps() { echo SCAN; printf 'com.here.app\n' > "$1"; }
+_orphan_path_is_stale() { [[ "$1" != *recent* ]]; }
+safe_clean_guarded() { shift; printf 'SWEPT:%s\n' "$@"; }
+_mole_snapshot_path_identity() {
+    _MOLE_PATH_SNAPSHOT_PARENT="${1%/*}"
+    _MOLE_PATH_SNAPSHOT_PARENT_ID=1:1
+    _MOLE_PATH_SNAPSHOT_TARGET_ID=1:2
+}
+clean_trash() { :; }
+clean_user_essentials
+echo ALL-ABOVE
+skip_clean_section "App leftovers"
+skip_clean_section "Developer tools"
+clean_user_essentials
+echo LISTED-ABOVE
+scan_installed_apps() { return 1; }
+clean_user_essentials
+SCRIPT
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    local all="${output%%ALL-ABOVE*}" listed="${output#*ALL-ABOVE}" unlisted="${output#*LISTED-ABOVE}"
+    listed="${listed%%LISTED-ABOVE*}"
+    [[ "$all" == *Caches/com.gone.app* && "$all" == *Logs/com.gone.app* && "$all" != *SCAN* ]] || { echo "$output"; return 1; }
+    [[ "$all" == *Logs/JetBrains* && "$listed" != *Logs/JetBrains* && "$listed" == *Logs/OrdinaryApp* ]] || { echo "$output"; return 1; }
+    [[ "$listed" != *com.gone.app* && "$listed" == *com.here.app* && "$listed" == *com.recent.app* ]] || { echo "$output"; return 1; }
+    [[ "$unlisted" != *SWEPT:*com.* ]] || { echo "$output"; return 1; }
+}
+
+@test "every cache and log folder a section lists is known to belong to it" {
+    run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_NO_AUTH=1 /bin/bash --noprofile --norc <<'SCRIPT'
+set -euo pipefail
+source "$PROJECT_ROOT/bin/clean.sh"
+for name in "${CLEAN_SECTION_NAMES[@]}"; do
+    # Its answer follows from the installed apps, not from the name.
+    [[ "$name" == "App leftovers" ]] || skip_clean_section "$name"
+done
+count=0
+while IFS= read -r name; do
+    count=$((count + 1))
+    _clean_skipped_section_owns "${name//\*/x}" || echo "UNOWNED:$name"
+done < <(cd "$PROJECT_ROOT/lib/clean" && grep -hvE '^[[:space:]]*#' app_caches.sh dev.sh user.sh |
+    sed 's/\\ /@/g' | grep -oE '(~|HOME"?)/Library/(Caches|Logs)"?/[A-Za-z][^/" |);]*' |
+    grep -v DiagnosticReports | sed -e 's/.*\///' -e 's/@/ /g' | sort -u)
+echo "COUNT:$count"
+SCRIPT
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" != *UNOWNED* ]] || { echo "$output"; return 1; }
+    [ "${output##*COUNT:}" -gt 100 ] || { echo "$output"; return 1; }
+}
+
+@test "clean refuses an unknown section name before anything runs" {
+    run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_NO_AUTH=1 /bin/bash --noprofile --norc <<'SCRIPT'
+set -euo pipefail
+source "$PROJECT_ROOT/bin/clean.sh"
+start_cleanup() { echo STARTED; }
+perform_cleanup() { echo STARTED; }
+main --skip-section "Browsers" --skip-section "browser"
+SCRIPT
+    [ "$status" -eq 1 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"Unknown section for --skip-section: browser"* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *STARTED* ]] || { echo "$output"; return 1; }
+    run "$PROJECT_ROOT/bin/clean.sh" --skip-section
+    [ "$status" -eq 1 ] || { echo "$output"; return 1; }
+}
+
+@test "every section header clean prints can be left out by name" {
+    local printed known
+    printed=$(sed -n 's/^ *start_section "\([^"]*\)".*/\1/p' "$PROJECT_ROOT/bin/clean.sh" "$PROJECT_ROOT/lib/clean/"*.sh |
+        grep -v '^External volume$' | sort -u)
+    known=$(sed -n '/^readonly CLEAN_SECTION_NAMES=(/,/^)/s/^    "\(.*\)"$/\1/p' "$PROJECT_ROOT/bin/clean.sh" | sort -u)
+    [ -n "$printed" ] || return 1
+    [ "$printed" = "$known" ] || { diff <(echo "$printed") <(echo "$known"); return 1; }
+    # A header without its check would ignore the flag.
+    local name
+    while IFS= read -r name; do
+        grep -Fq "clean_section_enabled \"$name\"" "$PROJECT_ROOT/bin/clean.sh" || { echo "no check: $name"; return 1; }
+    done <<< "$known"
+}
+
+@test "Ctrl-C at the admin prompt gives the terminal back its echo and line input" {
+    command -v python3 > /dev/null || skip "needs python3"
+    run python3 "$PROJECT_ROOT/tests/clean_prompt_interrupt_pty.py" "$PROJECT_ROOT" "$HOME"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
 }

@@ -6,14 +6,16 @@
 # Vole never updates itself and never contacts the upstream project, so only
 # the interactive launcher and the text helpers remain.
 #
-# VERSION lives in `vole`; these functions read it at call time, so this file
+# VERSION and its companions live in `vole`; these functions read it at call time, so this file
 # must be sourced after it is set.
 
 set -euo pipefail
 
-# The `vole` router assigns VERSION before sourcing this file, so the linter
-# cannot see the assignment from here; declare it as an inherited value.
+# The `vole` router assigns these before sourcing this file, so the linter
+# cannot see the assignments from here; declare them as inherited values.
 : "${VERSION:=}"
+: "${VERSION_NAME:=}"
+: "${ENGINE_BASE:=}"
 
 if [[ -n "${MOLE_MANAGE_LAUNCH_LOADED:-}" ]]; then
     return 0
@@ -139,12 +141,16 @@ show_version() {
     local kernel
     kernel=$(uname -r)
 
-    local sip_status
+    # Only the first line is the overall state. A custom configuration goes on
+    # to list one enabled or disabled line per protection.
+    local sip_status="Unknown" sip_line=""
     if command -v csrutil > /dev/null; then
-        sip_status=$(csrutil status 2> /dev/null | grep -o "enabled\|disabled" || echo "Unknown")
-        sip_status="$(LC_ALL=C tr '[:lower:]' '[:upper:]' <<< "${sip_status:0:1}")${sip_status:1}"
-    else
-        sip_status="Unknown"
+        sip_line=$(csrutil status 2> /dev/null | grep '^System Integrity Protection status:' | head -1) || true
+        case "$sip_line" in
+            *"Custom Configuration"*) sip_status="Custom" ;;
+            *": enabled"*) sip_status="Enabled" ;;
+            *": disabled"*) sip_status="Disabled" ;;
+        esac
     fi
 
     local disk_free
@@ -161,7 +167,8 @@ show_version() {
     # line; the remaining writes then fail with SIGPIPE and bash prints a
     # "write error: Broken pipe" the user never asked for. A closed reader
     # means "stop", so stop quietly.
-    printf '\nVole version %s\n' "$VERSION" 2> /dev/null || return 0
+    printf '\nVole version %s%s\n' "$VERSION" "${VERSION_NAME:+ ($VERSION_NAME)}" 2> /dev/null || return 0
+    printf 'Engine: based on %s for macOS\n' "$ENGINE_BASE" 2> /dev/null || return 0
     printf 'macOS: %s\n' "$os_ver" 2> /dev/null || return 0
     printf 'Architecture: %s\n' "$arch" 2> /dev/null || return 0
     printf 'Kernel: %s\n' "$kernel" 2> /dev/null || return 0

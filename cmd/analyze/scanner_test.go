@@ -61,21 +61,23 @@ func TestGetDirectoryLogicalSizeWithExclude(t *testing.T) {
 	writeFileWithSize(t, homeFile, 100)
 	writeFileWithSize(t, libFile, 200)
 	writeFileWithSize(t, projectLibFile, 300)
+	kept := allocatedSize(t, homeFile) + allocatedSize(t, projectLibFile)
+	all := kept + allocatedSize(t, libFile)
 
 	total, err := getDirectoryLogicalSizeWithExclude(context.Background(), base, "", nil)
 	if err != nil {
 		t.Fatalf("getDirectoryLogicalSizeWithExclude (no exclude) error: %v", err)
 	}
-	if total != 600 {
-		t.Fatalf("expected total 600 bytes, got %d", total)
+	if total != all {
+		t.Fatalf("expected total %d bytes, got %d", all, total)
 	}
 
 	excluding, err := getDirectoryLogicalSizeWithExclude(context.Background(), base, filepath.Join(base, "Library"), nil)
 	if err != nil {
 		t.Fatalf("getDirectoryLogicalSizeWithExclude (exclude Library) error: %v", err)
 	}
-	if excluding != 400 {
-		t.Fatalf("expected 400 bytes when excluding top-level Library, got %d", excluding)
+	if excluding != kept {
+		t.Fatalf("expected %d bytes when excluding top-level Library, got %d", kept, excluding)
 	}
 }
 

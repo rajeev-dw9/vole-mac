@@ -533,3 +533,80 @@ EOF
     [[ "$output" != *"drive-shortcut"* ]] || { echo "CloudStorage symlink admitted in cache discovery: $output"; return 1; }
     [[ "$output" != *"icloud-shortcut"* ]] || { echo "iCloud symlink admitted in cache discovery: $output"; return 1; }
 }
+
+@test "a purge_paths line is one whole folder name, also with a # in it" {
+    mkdir -p "$HOME/www/p2" "$HOME/www/a #b"
+    # shellcheck disable=SC2088,SC2016  # written literally, purge expands it
+    printf '%s\n' '~/www/p2 # work' '~/www/a #b' > "$HOME/.config/vole/purge_paths"
+    run env HOME="$HOME" /bin/bash --noprofile --norc -c "
+        source '$PROJECT_ROOT/lib/core/common.sh'
+        source '$PROJECT_ROOT/lib/clean/purge_shared.sh'
+        mole_purge_read_paths_config '' literal
+    "
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == "$HOME/www/p2 # work"$'\n'"$HOME/www/a #b" ]] || { echo "$output"; return 1; }
+}
+
+@test "purge never widens a missing folder with a # in its name to its neighbour" {
+    local home="$BATS_TEST_TMPDIR/hash-roots"
+    mkdir -p "$home/.config/vole" "$home/Work/a/dist"
+    printf '{}' > "$home/Work/a/package.json"
+    printf x > "$home/Work/a/dist/out.js"
+    # shellcheck disable=SC2088  # written literally, purge expands it
+    printf '%s\n' '~/Work #2' '~/ #scratch' > "$home/.config/vole/purge_paths"
+    run env HOME="$home" MOLE_TEST_NO_AUTH=1 NO_COLOR=1 "$PROJECT_ROOT/bin/purge.sh" --dry-run
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"Scan folder not found: ~/Work #2, ~/ #scratch."* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *"dist"* ]] || { echo "$output"; return 1; }
+}
+
+@test "purge prints the whitelist entries it could not use" {
+    printf '%s\n' '# vole_whitelist_format=2' 'relative/path' > "$HOME/.config/vole/whitelist"
+    mkdir -p "$HOME/empty-root"
+    # shellcheck disable=SC2088,SC2016  # written literally, purge expands it
+    printf '%s\n' '~/empty-root' > "$HOME/.config/vole/purge_paths"
+    run env HOME="$HOME" MOLE_TEST_NO_AUTH=1 "$PROJECT_ROOT/bin/purge.sh" --dry-run < /dev/null
+    [[ "$output" == *"Whitelist: Must be absolute path: relative/path"* ]] || { echo "$output"; return 1; }
+}
+
+@test "purge paths expand a leading HOME variable like the whitelist does" {
+    local home="$BATS_TEST_TMPDIR/home-var"
+    mkdir -p "$home/.config/vole" "$home/my code" "$home/braces" "$home/tilde"
+    # shellcheck disable=SC2016
+    # shellcheck disable=SC2088,SC2016  # written literally, purge expands it
+    printf '%s\n' '$HOME/my code' '${HOME}/braces' '~/tilde' '$HOMEstead/no' > "$home/.config/vole/purge_paths"
+    run env HOME="$home" PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc <<'SCRIPT'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/core/common.sh"
+source "$PROJECT_ROOT/lib/clean/purge_shared.sh"
+mole_purge_read_paths_config "$HOME/.config/vole/purge_paths" literal
+SCRIPT
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    # shellcheck disable=SC2016
+    [ "$output" = "$home/my code
+$home/braces
+$home/tilde
+\$HOMEstead/no" ] || { echo "$output"; return 1; }
+}
+
+@test "purge names a configured scan folder that does not exist instead of reporting success" {
+    local home="$BATS_TEST_TMPDIR/missing-roots" xdg="$BATS_TEST_TMPDIR/missing-xdg"
+    mkdir -p "$home/.config/vole" "$home/here"
+    # shellcheck disable=SC2088,SC2016  # written literally, purge expands it
+    printf '%s\n' '~/nope' > "$home/.config/vole/purge_paths"
+    run env HOME="$home" XDG_CACHE_HOME="$xdg" MOLE_TEST_NO_AUTH=1 NO_COLOR=1 \
+        "$PROJECT_ROOT/bin/purge.sh" --dry-run
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"Scan folder not found: ~/nope. Run $(printf '%q' "$PROJECT_ROOT/vole") purge --paths to fix."* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *"No old project artifacts to clean"* ]] || { echo "$output"; return 1; }
+    # State stays in the documented folder, where vole remove looks.
+    [ ! -e "$xdg/vole" ] || { ls "$xdg/vole"; return 1; }
+
+    # One folder is there and empty: both facts are shown.
+    # shellcheck disable=SC2088,SC2016  # written literally, purge expands it
+    printf '%s\n' '~/nope' '~/here' > "$home/.config/vole/purge_paths"
+    run env HOME="$home" MOLE_TEST_NO_AUTH=1 "$PROJECT_ROOT/bin/purge.sh" --dry-run
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"Scan folder not found: ~/nope."* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"No old project artifacts to clean"* ]] || { echo "$output"; return 1; }
+}

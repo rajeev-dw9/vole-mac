@@ -504,3 +504,31 @@ func TestParsePMSetAttached(t *testing.T) {
 		t.Fatalf("lost multi-word power state: %+v", got)
 	}
 }
+
+func TestBatteryTemperatureIsAlwaysHundredths(t *testing.T) {
+	for raw, want := range map[string]float64{
+		"950":                  9.5,
+		"3055":                 30.55,
+		"18446744073709551116": -5, // -500 as ioreg prints it
+		"65535":                0,  // not a temperature
+	} {
+		if got := parseAppleSmartBatteryThermal(`  "Temperature" = ` + raw).BatteryTemp; got != want {
+			t.Errorf("Temperature %s = %v, want %v", raw, got, want)
+		}
+	}
+}
+
+func TestParsePMSetKeepsBatteryHealthOffAUPS(t *testing.T) {
+	got := parsePMSet(`Now drawing from 'AC Power'
+ -InternalBattery-0 (id=1234)	85%; charging; 0:45 remaining present: true
+ -Back-UPS ES 550G (id=5678)	100%; charging present: true`, "Good", 1200, 70)
+	if len(got) != 2 {
+		t.Fatalf("got %d sources, want 2: %+v", len(got), got)
+	}
+	if got[0].Name != "" || got[0].Health != "Good" || got[0].CycleCount != 1200 || got[0].Capacity != 70 {
+		t.Errorf("built-in battery = %+v", got[0])
+	}
+	if got[1].Name != "Back-UPS ES 550G" || got[1].Health != "" || got[1].CycleCount != 0 || got[1].Capacity != 0 {
+		t.Errorf("UPS took the battery's condition: %+v", got[1])
+	}
+}

@@ -71,7 +71,7 @@ EOF
 
 	[[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
 	[[ "$output" == *"Failed to remove 1 old saved state(s)"* ]] || return 1
-	[[ "$output" != *"App saved states optimized"* ]] || return 1
+	[[ "$output" != *"saved states older than"* ]] || return 1
 }
 
 @test "shared file list repair reports a failed removal" {

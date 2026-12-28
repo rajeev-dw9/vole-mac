@@ -76,6 +76,7 @@ _repair_preference_plists_lint_batch() {
     fi
     if safe_remove "$candidate" true > /dev/null 2>&1; then
         debug_file_action "Removed corrupted preference" "$candidate"
+        [[ -z "${MOLE_BROKEN_PREFS_LIST:-}" ]] || printf '%s\n' "$candidate" >> "$MOLE_BROKEN_PREFS_LIST"
         _repaired_broken_count=$((_repaired_broken_count + 1))
     fi
     return 0

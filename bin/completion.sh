@@ -17,13 +17,23 @@ for entry in "${MOLE_COMMANDS[@]}"; do
     command_names+=("${entry%%:*}")
 done
 command_words="${command_names[*]}"
-clean_option_words="--dry-run -n --external --whitelist --debug --help -h"
-analyze_option_words="--json --help -h"
-history_option_words="--json --limit --help -h"
+clean_option_words="--dry-run -n --external --skip-section --keep-trash --whitelist --debug --help -h"
+analyze_option_words="--fresh --row-timeout --limit --json --help -h"
+history_option_words="--json --limit --no-previews --help -h"
 purge_option_words="--paths --dry-run -n --yes --include-empty --debug --help -h"
 
+# Completion calls `vole` by name, so it needs the command on PATH.
+report_vole_not_linked() {
+    log_error "vole not found in PATH. Link it, then run this again:"
+    printf '  sudo mkdir -p /usr/local/bin && sudo ln -s %q /usr/local/bin/vole\n' "$ROOT_DIR/vole" >&2
+}
+
 emit_zsh_subcommands() {
+    # Each entry is printed inside single quotes, so one apostrophe in a
+    # description would leave the whole script unparsable for zsh.
+    local entry quote="'" escaped="'\\''"
     for entry in "${MOLE_COMMANDS[@]}"; do
+        entry="${entry//$quote/$escaped}"
         printf "        '%s:%s'\n" "${entry%%:*}" "${entry#*:}"
     done
 }
@@ -39,14 +49,20 @@ emit_fish_completions() {
     printf '\n'
     printf 'complete -f -c %s -n "__fish_seen_subcommand_from clean" -l dry-run -s n -d "Preview cleanup without making changes"\n' "$cmd"
     printf 'complete -c %s -n "__fish_seen_subcommand_from clean" -l external -r -a "(__fish_complete_directories)" -d "Clean OS metadata from an external volume"\n' "$cmd"
+    printf 'complete -x -c %s -n "__fish_seen_subcommand_from clean" -l skip-section -d "Leave out a section by its header name"\n' "$cmd"
+    printf 'complete -f -c %s -n "__fish_seen_subcommand_from clean" -l keep-trash -d "Do not empty the Trash"\n' "$cmd"
     printf 'complete -f -c %s -n "__fish_seen_subcommand_from clean" -l whitelist -d "Manage protected paths"\n' "$cmd"
     printf 'complete -f -c %s -n "__fish_seen_subcommand_from clean" -l debug -d "Show detailed logs"\n' "$cmd"
     printf 'complete -f -c %s -n "__fish_seen_subcommand_from clean" -l help -s h -d "Show help"\n' "$cmd"
     printf 'complete -f -c %s -n "__fish_seen_subcommand_from analyze analyse" -l json -d "Output analysis as JSON"\n' "$cmd"
+    printf 'complete -f -c %s -n "__fish_seen_subcommand_from analyze analyse" -l fresh -d "With --json: ignore cached sizes"\n' "$cmd"
+    printf 'complete -x -c %s -n "__fish_seen_subcommand_from analyze analyse" -l row-timeout -d "With --json: time limit for each overview row"\n' "$cmd"
+    printf 'complete -x -c %s -n "__fish_seen_subcommand_from analyze analyse" -l limit -d "With --json: list only the largest items"\n' "$cmd"
     printf 'complete -f -c %s -n "__fish_seen_subcommand_from analyze analyse" -l help -s h -d "Show help"\n' "$cmd"
     printf 'complete -c %s -n "__fish_seen_subcommand_from analyze analyse; and not __fish_seen_argument -l json -l help -s h" -a "(__fish_complete_directories)" -d "Path to analyze"\n' "$cmd"
     printf 'complete -f -c %s -n "__fish_seen_subcommand_from history" -l json -d "Output history as JSON"\n' "$cmd"
     printf 'complete -f -c %s -n "__fish_seen_subcommand_from history" -l limit -r -d "Limit recent entries"\n' "$cmd"
+    printf 'complete -f -c %s -n "__fish_seen_subcommand_from history" -l no-previews -d "Leave out dry runs"\n' "$cmd"
     printf 'complete -f -c %s -n "__fish_seen_subcommand_from history" -l help -s h -d "Show help"\n' "$cmd"
     printf 'complete -f -c %s -n "__fish_seen_subcommand_from purge" -l paths -d "Edit custom scan directories"\n' "$cmd"
     printf 'complete -f -c %s -n "__fish_seen_subcommand_from purge" -l dry-run -s n -d "Preview purge actions without making changes"\n' "$cmd"
@@ -180,7 +196,7 @@ if [[ $# -eq 0 ]]; then
             if [[ "${MOLE_DRY_RUN:-0}" != "1" ]]; then
                 remove_stale_completion_entries "$config_fish" "Removed stale completion entries from config.fish" || true
             fi
-            log_error "vole not found in PATH, link the vole command into your PATH before enabling completion"
+            report_vole_not_linked
             exit 1
         fi
 
@@ -266,7 +282,7 @@ if [[ $# -eq 0 ]]; then
                 echo ""
             fi
         fi
-        log_error "vole not found in PATH, link the vole command into your PATH before enabling completion"
+        report_vole_not_linked
         exit 1
     fi
 
@@ -281,7 +297,8 @@ if [[ $# -eq 0 ]]; then
         target="$(_completion_rc_target "$config_file")" || exit 1
         _completion_strip_mole_lines "$target" || exit 1
         {
-            echo ""
+            # The strip above keeps the separator line an earlier run added.
+            [[ ! -s "$target" || -z "$(tail -n 1 "$target")" ]] || echo ""
             echo "# Vole shell completion"
             echo "$completion_line"
         } >> "$config_file"
@@ -336,7 +353,7 @@ if [[ $# -eq 0 ]]; then
 
     # Add completion line
     {
-        echo ""
+        [[ ! -s "$target" || -z "$(tail -n 1 "$target")" ]] || echo ""
         echo "# Vole shell completion"
         echo "$completion_line"
     } >> "$config_file"
@@ -434,6 +451,8 @@ EOF
         printf "                '--dry-run[Preview cleanup without making changes]' \\\\\n"
         printf "                '-n[Preview cleanup without making changes]' \\\\\n"
         printf "                '--external[Clean OS metadata from an external volume]:path:_files -/' \\\\\n"
+        printf "                '*--skip-section[Leave out a section by its header name]:section:' \\\\\n"
+        printf "                '--keep-trash[Do not empty the Trash]' \\\\\n"
         printf "                '--whitelist[Manage protected paths]' \\\\\n"
         printf "                '--debug[Show detailed logs]' \\\\\n"
         printf "                '(-h --help)'{-h,--help}'[Show help]'\n"
@@ -441,6 +460,9 @@ EOF
         printf '        analyze|analyse)\n'
         printf '            _arguments -S \\\n'
         printf "                '--json[Output analysis as JSON]' \\\\\n"
+        printf "                '--fresh[With --json, ignore cached sizes]' \\\\\n"
+        printf "                '--row-timeout=[With --json, time limit for each overview row]:time:' \\\\\n"
+        printf "                '--limit=[With --json, list only the largest items]:count:' \\\\\n"
         printf "                '(-h --help)'{-h,--help}'[Show help]' \\\\\n"
         printf "                '*:path:_files'\n"
         printf '            ;;\n'
@@ -448,6 +470,7 @@ EOF
         printf '            _arguments -S \\\n'
         printf "                '--json[Output history as JSON]' \\\\\n"
         printf "                '--limit[Limit recent entries]:limit:' \\\\\n"
+        printf "                '--no-previews[Leave out dry runs]' \\\\\n"
         printf "                '(-h --help)'{-h,--help}'[Show help]'\n"
         printf '            ;;\n'
         printf '        purge)\n'

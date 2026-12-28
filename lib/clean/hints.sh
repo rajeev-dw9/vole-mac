@@ -355,6 +355,8 @@ hint_record_project_dir_artifacts() {
         fi
         candidate="$directory/$target_name"
         [[ -d "$candidate" ]] || continue
+        # A folder of documents called build: purge always keeps it.
+        purge_artifact_has_build_evidence "$candidate" || continue
         if [[ "$skip_dataless" == true ]]; then
             # du would enter a dataless artifact even if its parent is local.
             probe_rc=0
@@ -595,7 +597,7 @@ show_project_artifact_hint_notice() {
     if [[ "$PROJECT_ARTIFACT_HINT_DETECTED" != "true" ]]; then
         if [[ "${PROJECT_ARTIFACT_HINT_SCAN_SKIPPED:-false}" == "true" ]]; then
             note_activity
-            echo -e "  ${YELLOW}${ICON_WARNING}${NC} Build artifacts · scan skipped · ${GRAY}vole purge${NC}"
+            echo -e "  ${YELLOW}${ICON_WARNING}${NC} Build artifacts · scan skipped · ${GRAY}$(mole_cli_name) purge${NC}"
         fi
         return 0
     fi
@@ -603,9 +605,10 @@ show_project_artifact_hint_notice() {
     local hint_count_label="$PROJECT_ARTIFACT_HINT_COUNT"
     [[ "$PROJECT_ARTIFACT_HINT_TRUNCATED" == "true" ]] && hint_count_label="${hint_count_label}+"
 
-    local review_command="vole purge"
+    local review_command
+    review_command="$(mole_cli_name) purge"
     if [[ $PROJECT_ARTIFACT_HINT_ESTIMATE_SAMPLES -gt 0 && $PROJECT_ARTIFACT_HINT_ESTIMATED_KB -eq 0 ]]; then
-        review_command="vole purge --include-empty"
+        review_command+=" --include-empty"
     fi
 
     # A fully measured estimate below the floor is not worth a row: four

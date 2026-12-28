@@ -555,6 +555,29 @@ mole_whitelist_file_state() {
     return 2
 }
 
+# Read "~/work/app # keep" as "~/work/app": drop a trailing comment from a line
+# of a user-edited path list, unless the whole line, "#" included, names
+# something that exists or a glob that matches. Stores the entry in the
+# variable named by $1; returns 1 when the line has no comment to drop.
+mole_strip_entry_comment() {
+    local _entry_text="$2" _entry_path _entry_home="${MOLE_USER_HOME:-${HOME:-}}" _entry_cut=1
+    while [[ "$_entry_text" == *[[:space:]]"#"* ]]; do
+        _entry_path="${_entry_text/#\~/$_entry_home}"
+        _entry_path="${_entry_path//\$HOME/$_entry_home}"
+        _entry_path="${_entry_path//\$\{HOME\}/$_entry_home}"
+        if [[ -e "$_entry_path" || -L "$_entry_path" ]] ||
+            compgen -G "$_entry_path" > /dev/null 2>&1; then
+            break
+        fi
+        _entry_text="${_entry_text%[[:space:]]#*}"
+        # shellcheck disable=SC2295
+        _entry_text="${_entry_text%"${_entry_text##*[![:space:]]}"}"
+        _entry_cut=0
+    done
+    printf -v "$1" '%s' "$_entry_text"
+    return "$_entry_cut"
+}
+
 # Load and validate the invoking user's clean whitelist. Both `clean` and
 # `purge` use safe_remove as their final deletion sink, so they must share the
 # same source of WHITELIST_PATTERNS before either command starts scanning.
@@ -571,6 +594,7 @@ load_mole_whitelist() {
 
     WHITELIST_PATTERNS=()
     WHITELIST_WARNINGS=()
+    WHITELIST_COMMENTED_COUNT=0
 
     local whitelist_file="$MOLE_USER_HOME/.config/vole/whitelist"
     local whitelist_state=0
@@ -578,7 +602,7 @@ load_mole_whitelist() {
     [[ $whitelist_state -ne 2 ]] || return 1
     local format_version=0
     if [[ $whitelist_state -eq 0 ]]; then
-        local line duplicate existing detected
+        local line detected uncommented commented count_before
         while IFS= read -r line || [[ -n "$line" ]]; do
             # shellcheck disable=SC2295
             line="${line#"${line%%[![:space:]]*}"}"
@@ -593,7 +617,16 @@ load_mole_whitelist() {
             [[ "$line" == ~* ]] && line="${line/#~/$MOLE_USER_HOME}"
             line="${line//\$HOME/$MOLE_USER_HOME}"
             line="${line//\$\{HOME\}/$MOLE_USER_HOME}"
-            if [[ "$line" =~ \.\. ]]; then
+            # The whole line stays an entry as well: the path it names may only
+            # be missing for now (an unmounted disk), and a keep rule never
+            # protects less than what the user wrote.
+            commented=""
+            if mole_strip_entry_comment uncommented "$line"; then
+                commented="$line"
+                line="$uncommented"
+                WHITELIST_WARNINGS+=("Text after # read as a comment: $line")
+            fi
+            if [[ "$line" =~ (^|/)\.\.(/|$) ]]; then
                 WHITELIST_WARNINGS+=("Path traversal not allowed: $line")
                 continue
             fi
@@ -635,17 +668,14 @@ load_mole_whitelist() {
                     ;;
             esac
 
-            duplicate="false"
-            if [[ ${#WHITELIST_PATTERNS[@]} -gt 0 ]]; then
-                for existing in "${WHITELIST_PATTERNS[@]}"; do
-                    if [[ "$line" == "$existing" ]]; then
-                        duplicate="true"
-                        break
-                    fi
-                done
+            mole_append_whitelist_pattern "$line"
+            if [[ "$commented" == /* && ! "$commented" =~ [[:cntrl:]] ]]; then
+                # The second entry of one line; a count shown to the user
+                # leaves it out.
+                count_before=${#WHITELIST_PATTERNS[@]}
+                mole_append_whitelist_pattern "$commented"
+                WHITELIST_COMMENTED_COUNT=$((WHITELIST_COMMENTED_COUNT + ${#WHITELIST_PATTERNS[@]} - count_before))
             fi
-            [[ "$duplicate" == "true" ]] && continue
-            WHITELIST_PATTERNS+=("$line")
         done < "$whitelist_file"
     elif [[ ${#DEFAULT_WHITELIST_PATTERNS[@]} -gt 0 ]]; then
         WHITELIST_PATTERNS=("${DEFAULT_WHITELIST_PATTERNS[@]}")
@@ -668,6 +698,11 @@ load_mole_whitelist() {
     # protection even when FINDER_METADATA was only added by safety.
     migrate_pre_split_ds_store_whitelist "$format_version"
     ensure_safety_whitelist_patterns
+
+    # Prepare the matcher's copy here, so subshells inherit it.
+    if declare -F _mole_fold_whitelist_patterns > /dev/null 2>&1; then
+        _mole_fold_whitelist_patterns
+    fi
 }
 
 # ============================================================================
@@ -682,6 +717,8 @@ STAT_BSD="/usr/bin/stat"
 # File Provider mounts use this path too; GNU findutils earlier in PATH quotes
 # paths in its errors and fails on mounts BSD find walks past.
 FIND_BSD="/usr/bin/find"
+# Only Apple's iconv knows UTF-8-MAC, the decomposed form of file names.
+ICONV_BSD="/usr/bin/iconv"
 # sysctl lives in /usr/sbin, which a shell PATH may leave out; the PATH lookup
 # then fails and callers silently use their fallback values (#1804).
 SYSCTL_CMD="/usr/sbin/sysctl"

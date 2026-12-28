@@ -1,0 +1,37 @@
+{
+  "none": false,
+  "other": [],
+  "row_bytes": 3792300000,
+  "rows": [
+    {
+      "bytes": 2940000000,
+      "name": "Xcode_16.2.xip",
+      "size": "2.94GB",
+      "source": "Downloads"
+    },
+    {
+      "bytes": 612400000,
+      "name": "Docker Desktop Installer 4.30.0 (Apple Silicon).dmg",
+      "size": "612.4MB",
+      "source": "Downloads"
+    },
+    {
+      "bytes": 182400000,
+      "name": "My App Installer.dmg",
+      "size": "182.4MB",
+      "source": "Desktop"
+    },
+    {
+      "bytes": 48000000,
+      "name": "App-v1.2.3_beta.pkg",
+      "size": "48.0MB",
+      "source": "Documents"
+    },
+    {
+      "bytes": 9500000,
+      "name": "installer.zip",
+      "size": "9.5MB",
+      "source": "Homebrew"
+    }
+  ]
+}

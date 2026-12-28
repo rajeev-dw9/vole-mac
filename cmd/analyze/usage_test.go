@@ -15,10 +15,10 @@ import (
 // otherwise inherit the previous run's error handling.
 func resetFlags(t *testing.T) {
 	t.Helper()
-	saved := *jsonMode
+	savedJSON, savedFresh, savedTimeout, savedLimit := *jsonMode, *freshScan, *rowTimeout, *entryLimit
 	t.Cleanup(func() {
 		flag.CommandLine.Init("vole analyze", flag.ExitOnError)
-		*jsonMode = saved
+		*jsonMode, *freshScan, *rowTimeout, *entryLimit = savedJSON, savedFresh, savedTimeout, savedLimit
 	})
 }
 

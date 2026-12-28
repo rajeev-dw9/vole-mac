@@ -213,6 +213,51 @@ assert data["deletions"][1]["path"] == "/tmp/Old App.app"
 '
 }
 
+@test "mo history --json names what runs removed, moved and failed on" {
+    # Clean and Build output remove through safe_remove, which writes to the
+    # operations log only, so without this list nothing names those files.
+    cat > "$HOME/Library/Logs/vole/operations.log.old" <<'EOF'
+[2026-05-23 09:00:01] [clean run=old-1] REMOVED /Users/me/Library/Caches/old (1.2MB)
+EOF
+    cat > "$HOME/Library/Logs/vole/operations.log" <<'EOF'
+# ========== clean run=r-1 session started at 2026-05-24 10:00:00 ==========
+[2026-05-24 10:00:01] [clean run=r-1] REMOVED /Users/me/Library/Caches/com.foo (15.2MB)
+[2026-05-24 10:00:02] [clean run=r-1] SKIPPED /Users/me/Library/Caches/kept (whitelist)
+[2026-05-24 10:00:03] [clean run=r-1] FAILED /Users/me/a "b" é (permission denied)
+[2026-05-24 10:00:04] [clean run=r-1] REMOVED /Users/me/Report (2)
+# ========== clean run=r-1 session ended at 2026-05-24 10:00:05, 2 items, 15.2MB ==========
+[2026-05-24 11:00:01] [clean-dry-run run=r-2] REMOVED /Users/me/preview (1KB)
+[2026-05-24 12:00:01] [optimize] TASK_FAILED disk_verify (task outcome)
+not a log line
+EOF
+
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json --no-previews
+    [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+    printf '%s\n' "$output" | python3 -c '
+import json
+import sys
+
+rows = [(o["command"], o["run_id"], o["action"], o["path"], o["detail"]) for o in json.load(sys.stdin)["operations"]]
+assert rows == [
+    ("optimize", "", "TASK_FAILED", "disk_verify", "task outcome"),
+    ("clean", "r-1", "REMOVED", "/Users/me/Report (2)", ""),
+    ("clean", "r-1", "FAILED", "/Users/me/a \"b\" \u00e9", "permission denied"),
+    ("clean", "r-1", "REMOVED", "/Users/me/Library/Caches/com.foo", "15.2MB"),
+    ("clean", "old-1", "REMOVED", "/Users/me/Library/Caches/old", "1.2MB"),
+], rows
+'
+
+    # Five rows for each entry of the limit; dry runs only when they are asked for.
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json --limit 1
+    printf '%s\n' "$output" | python3 -c '
+import json
+import sys
+
+rows = json.load(sys.stdin)["operations"]
+assert len(rows) == 5 and rows[1]["command"] == "clean-dry-run", rows
+'
+}
+
 @test "mo history preserves failed optimize task counts" {
     cat > "$HOME/Library/Logs/vole/operations.log" <<'EOF'
 # ========== optimize session started at 2026-05-24 12:00:00 ==========
@@ -1262,4 +1307,139 @@ assert sessions[0]["actions"]["removed"] == 1, sessions[0]
     run env LC_ALL=ja_JP.eucJP NO_COLOR=1 MOLE_TEST_NO_AUTH=1 /bin/bash "$PROJECT_ROOT/vole" history --json
     [ "$status" -eq 0 ] || { printf '%s\n' "$output"; return 1; }
     printf '%s\n' "$output" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["sessions"]==[] and d["deletions"]==[]'
+}
+
+@test "mo history --limit parses only the newest runs and prints what the whole log would" {
+    # The Bash parser slows down faster than the number of runs, so a limit cuts
+    # the log before it. The cut must not show: runs overlap, never end, or
+    # write rows after their end marker, and old lines carry no run id.
+    run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" python3 - <<'PY'
+import os
+import random
+import subprocess
+
+home = os.environ["HOME"]
+root = os.environ["PROJECT_ROOT"]
+log = os.path.join(home, "Library/Logs/vole/operations.log")
+script = '''
+source "%s/lib/core/history.sh"
+history_load_operations "%s" "$1" "$2"
+echo "loaded=${#HISTORY_SESSION_COMMANDS[@]}" >&2
+history_render_json 6 "$2"
+''' % (root, log)
+
+
+def load(limit, no_previews):
+    out = subprocess.run(["/bin/bash", "--noprofile", "--norc", "-c", script, "x", str(limit), str(no_previews)],
+                         env=dict(os.environ, HOME=home), capture_output=True, text=True, check=True)
+    return out.stdout, int(out.stderr.strip().rsplit("=", 1)[1])
+
+
+for seed in range(8):
+    rng = random.Random(seed)
+    lines, open_runs, ended, clock = [], [], [], 0
+
+    def stamp():
+        global clock
+        clock += rng.randint(0, 3)
+        return "2026-10-%02d %02d:%02d:%02d" % (1 + clock // 86400, clock // 3600 % 24, clock // 60 % 60, clock % 60)
+
+    def row(field):
+        lines.append("[%s] [%s] %s /tmp/x%d (1KB)" % (stamp(), field, rng.choice(["REMOVED", "SKIPPED", "FAILED"]), len(lines)))
+
+    for i in range(160):
+        command = rng.choice(["clean", "clean-dry-run", "purge", "uninstall"])
+        field = command if seed % 2 and rng.random() < 0.4 else "%s run=r%d" % (command, i)
+        lines.append("# ========== %s session started at %s ==========" % (field, stamp()))
+        open_runs.append(field)
+        for _ in range(rng.randint(0, 6)):
+            row(rng.choice(open_runs))
+        if rng.random() < 0.05:
+            row("installer")
+        if ended and rng.random() < 0.2:
+            row(rng.choice(ended[-3:]))
+        while len(open_runs) > 2 or (open_runs and rng.random() < 0.7):
+            field = open_runs.pop(rng.randrange(len(open_runs)))
+            if rng.random() < 0.85:
+                lines.append("# ========== %s session ended at %s, 3 items, 3KB ==========" % (field, stamp()))
+                if " run=" in field:
+                    ended.append(field)
+    row("clean run=r2")
+    with open(log, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    whole, all_runs = load(0, 0)
+    cut, some_runs = load(6, 0)
+    assert cut == whole, (seed, cut, whole)
+    assert some_runs < all_runs, (seed, some_runs, all_runs)
+    whole, _ = load(0, 1)
+    cut, _ = load(6, 1)
+    assert cut == whole and "dry-run" not in cut and '"command": "' in cut, (seed, cut, whole)
+PY
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "mo history load time stays flat as finished runs pile up" {
+    run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" python3 - <<'PY'
+import os
+import subprocess
+import time
+
+home = os.environ["HOME"]
+root = os.environ["PROJECT_ROOT"]
+log = os.path.join(home, "Library/Logs/vole/operations.log")
+
+
+def load(runs):
+    with open(log, "w") as f:
+        for i in range(runs):
+            f.write("# ========== clean run=r%d session started at 2026-10-08 10:00:00 ==========\n" % i)
+            f.write("".join("[2026-10-08 10:00:00] [clean run=r%d] REMOVED /tmp/c%d (1KB)\n" % (i, j) for j in range(5)))
+            f.write("# ========== clean run=r%d session ended at 2026-10-08 10:00:01, 5 items, 5KB ==========\n" % i)
+    best = None
+    for _ in range(2):
+        start = time.perf_counter()
+        subprocess.run([root + "/vole", "history", "--json", "--limit", "100"], env=dict(os.environ, HOME=home),
+                       stdout=subprocess.DEVNULL, check=True)
+        took = time.perf_counter() - start
+        best = took if best is None else min(best, took)
+    return best
+
+
+few, many = load(200), load(6000)
+print("200 runs %.2fs, 6000 runs %.2fs" % (few, many))
+# The whole parse took more than ten times the short one here.
+assert many < 4 * few, (few, many)
+PY
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "mo history --no-previews lists real runs that previews would push out" {
+    local logs="$HOME/Library/Logs/vole" i
+    {
+        printf '# ========== clean run=real session started at 2026-10-08 09:00:00 ==========\n'
+        printf '[2026-10-08 09:00:01] [clean run=real] REMOVED /tmp/real (30MB)\n'
+        printf '# ========== clean run=real session ended at 2026-10-08 09:00:02, 1 items, 30.0MB ==========\n'
+        for ((i = 0; i < 101; i++)); do
+            printf '# ========== clean-dry-run run=p%d session started at 2026-10-08 10:00:00 ==========\n' "$i"
+            printf '[2026-10-08 10:00:01] [clean-dry-run run=p%d] SKIPPED /tmp/x (whitelist)\n' "$i"
+            printf '# ========== clean-dry-run run=p%d session ended at 2026-10-08 10:00:02, 1 items, 30.0MB ==========\n' "$i"
+        done
+    } > "$logs/operations.log"
+    {
+        printf '2026-10-08T09:00:01+0000\tpermanent\t30\tok\t/tmp/real\n'
+        for ((i = 0; i < 101; i++)); do
+            printf '2026-10-08T10:00:01+0000\ttrash\t4\tdry-run\t/tmp/preview\n'
+        done
+    } > "$logs/deletions.log"
+
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json --limit 100 --no-previews
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *'"run_id": "real"'* && "$output" == *'"path": "/tmp/real"'* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *"dry-run"* && "$output" != *"/tmp/preview"* ]] || { echo "$output"; return 1; }
+
+    # The default list of runs is unchanged.
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json --limit 100
+    [ "$status" -eq 0 ] || return 1
+    local runs="${output%%\"operations\": \[*}"
+    [[ "$runs" == *"clean-dry-run"* && "$runs" != *'"run_id": "real"'* ]] || { echo "$output"; return 1; }
 }

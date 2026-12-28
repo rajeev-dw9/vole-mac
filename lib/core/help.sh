@@ -8,6 +8,10 @@ show_clean_help() {
     echo "Options:"
     echo "  --dry-run, -n     Preview cleanup without making changes"
     echo "  --external PATH   Clean OS metadata from a mounted external volume"
+    echo "  --skip-section NAME"
+    echo "                    Leave out a section, named as its header prints it (repeatable)."
+    echo "                    Broader sections keep the cache folders it covers"
+    echo "  --keep-trash      Do not empty the Trash"
     echo "  --whitelist       Manage protected paths"
     echo "  --debug           Show detailed operation logs"
     echo "  -h, --help        Show this help message"
@@ -80,5 +84,6 @@ show_uninstall_help() {
     echo "  -h, --help        Show this help message"
     echo ""
     echo "By default, uninstalled files go to the macOS Trash so they can be"
-    echo "recovered. Use --permanent to skip the Trash step."
+    echo "recovered. Apps installed by Homebrew are removed by Homebrew, for good."
+    echo "Use --permanent to skip the Trash step."
 }

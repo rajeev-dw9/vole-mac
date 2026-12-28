@@ -199,10 +199,10 @@ func TestScanPathConcurrentBasic(t *testing.T) {
 		t.Fatalf("stat symlink: %v", err)
 	}
 
-	expectedDirSize := int64(len("alpha") + len(strings.Repeat("b", 32)))
-	expectedRootFileSize := int64(len("root-data"))
-	expectedLinkSize := getActualFileSize(linkPath, linkInfo)
-	expectedTotal := expectedDirSize + expectedRootFileSize + expectedLinkSize
+	expectedTotal := getActualFileSize(linkPath, linkInfo)
+	for _, path := range []string{rootFile, fileOne, fileTwo} {
+		expectedTotal += allocatedSize(t, path)
+	}
 
 	if result.TotalSize != expectedTotal {
 		t.Fatalf("expected total size %d, got %d", expectedTotal, result.TotalSize)
@@ -1668,11 +1668,12 @@ func TestScanPathConcurrentSkipsCacheForCheapSubdir(t *testing.T) {
 	}
 }
 
-func TestAnalyzeIncludesParallelsVMStorageButKeepsOtherVirtualizationSkips(t *testing.T) {
+func TestAnalyzeIncludesVMStorageAndMarksOrbStackUnmeasured(t *testing.T) {
 	root := t.TempDir()
-	parallels := filepath.Join(root, "Parallels")
+	measured := []string{"Parallels", "VirtualBox VMs", "VMware Fusion", "Rancher Desktop", "Colima", ".colima", ".lima", "Permissions", "PHD", "nfs"}
 	orbStack := filepath.Join(root, "OrbStack")
-	for _, dir := range []string{parallels, orbStack} {
+	for _, name := range append([]string{"OrbStack"}, measured...) {
+		dir := filepath.Join(root, name)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatalf("create %s: %v", dir, err)
 		}
@@ -1689,28 +1690,31 @@ func TestAnalyzeIncludesParallelsVMStorageButKeepsOtherVirtualizationSkips(t *te
 		t.Fatalf("scan root: %v", err)
 	}
 
-	foundParallels := false
+	rows := make(map[string]dirEntry)
 	for _, entry := range result.Entries {
-		switch entry.Path {
-		case parallels:
-			foundParallels = true
-			if entry.Size <= 0 {
-				t.Fatalf("expected Parallels to contribute a positive size, got %d", entry.Size)
-			}
-		case orbStack:
-			t.Fatalf("expected existing OrbStack skip to remain in place")
+		rows[entry.Path] = entry
+	}
+	for _, name := range measured {
+		if row := rows[filepath.Join(root, name)]; row.Size <= 0 || row.State != scanComplete {
+			t.Errorf("%s was not measured: %+v", name, row)
 		}
 	}
-	if !foundParallels {
-		t.Fatalf("expected Parallels VM storage in scan entries")
+	// A folder left out on purpose must show, and the total must not claim to
+	// be complete. It is no failure to retry, so the result stays reusable.
+	if row, found := rows[orbStack]; !found || !row.IsDir || row.Size != 0 || row.State != scanUnavailable {
+		t.Errorf("OrbStack row = %+v (found %v), want an unmeasured folder", row, found)
+	}
+	if result.State != scanPartial || !result.persistable() {
+		t.Errorf("state = %s, persistable %v; want a reusable partial result", result.State, result.persistable())
 	}
 }
 
-func TestLiveScanIncludesParallelsVMStorageButKeepsOtherVirtualizationSkips(t *testing.T) {
+func TestLiveScanIncludesVMStorageAndMarksOrbStackUnmeasured(t *testing.T) {
 	root := t.TempDir()
 	parallels := filepath.Join(root, "Parallels")
+	virtualBox := filepath.Join(root, "VirtualBox VMs")
 	orbStack := filepath.Join(root, "OrbStack")
-	for _, dir := range []string{parallels, orbStack} {
+	for _, dir := range []string{parallels, virtualBox, orbStack} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatalf("create %s: %v", dir, err)
 		}
@@ -1722,26 +1726,48 @@ func TestLiveScanIncludesParallelsVMStorageButKeepsOtherVirtualizationSkips(t *t
 		t.Fatalf("read live scan entries: %v", err)
 	}
 
-	foundParallelsEntry := false
+	states := make(map[string]scanState)
 	for _, entry := range entries {
-		switch entry.Path {
-		case parallels:
-			foundParallelsEntry = true
-		case orbStack:
-			t.Fatalf("expected existing OrbStack skip to remain in live entries")
-		}
+		states[entry.Path] = entry.State
 	}
-	foundParallelsTarget := false
+	targeted := make(map[string]bool)
 	for _, target := range targets {
-		switch target.path {
-		case parallels:
-			foundParallelsTarget = true
-		case orbStack:
-			t.Fatalf("expected existing OrbStack skip to remain in live targets")
+		targeted[target.path] = true
+	}
+	for _, path := range []string{parallels, virtualBox} {
+		if _, listed := states[path]; !listed || !targeted[path] {
+			t.Errorf("%s: listed %v, scanned %v; want both", path, listed, targeted[path])
 		}
 	}
-	if !foundParallelsEntry || !foundParallelsTarget {
-		t.Fatalf("expected Parallels in both live entries and targets, entry=%v target=%v", foundParallelsEntry, foundParallelsTarget)
+	if states[orbStack] != scanUnavailable || targeted[orbStack] {
+		t.Errorf("OrbStack: state %q, scanned %v; want an unmeasured row", states[orbStack], targeted[orbStack])
+	}
+	if initial.State != scanPartial || initial.transientFailure {
+		t.Errorf("live scan state = %s, transient %v; want a lasting partial", initial.State, initial.transientFailure)
+	}
+}
+
+// Opening the row would touch the mount that scans keep away from.
+func TestEnterDoesNotOpenAnUnmeasuredOrbStackFolder(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for _, name := range []string{"OrbStack", ".orbstack"} {
+		dir := filepath.Join(home, name)
+		if err := os.MkdirAll(filepath.Join(dir, "docker"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		m := newModel(home, false)
+		m.scanning = false
+		m.entries = []dirEntry{{Name: name, Path: dir, IsDir: true, State: scanUnavailable}}
+		m.entriesAll = m.entries
+		updated, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		got := updated.(model)
+		if cmd != nil || got.path != home || got.scanning || len(got.history) != 0 {
+			t.Errorf("Enter opened %s: path %q, scanning %v", name, got.path, got.scanning)
+		}
+		if got.status != name+" is not measured" {
+			t.Errorf("status = %q", got.status)
+		}
 	}
 }
 

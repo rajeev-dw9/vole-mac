@@ -115,13 +115,9 @@ func TestMeasureOldDownloads(t *testing.T) {
 		t.Fatalf("measureOldDownloads: %v", err)
 	}
 
-	if size == 0 {
-		t.Error("expected non-zero size for old files")
-	}
-
-	// Size should be approximately the size of old.txt (16 bytes) but not new.txt.
-	if size > 1024 {
-		t.Errorf("size %d seems too large for a 16-byte file", size)
+	// Only old.txt counts, at the space it takes on disk.
+	if want := allocatedSize(t, oldFile); size != want {
+		t.Errorf("size = %d, want the %d bytes of old.txt", size, want)
 	}
 }
 
@@ -162,7 +158,7 @@ func TestMeasureOldDownloadsCountsAllocatedBytesOfSparseFiles(t *testing.T) {
 		t.Fatalf("measureOldDownloads: %v", err)
 	}
 	// Directories are measured with du, which counts allocated blocks, and the
-	// scanner uses allocated bytes when below the logical length, so a sparse
+	// scanner uses allocated bytes too, so a sparse
 	// file must not count at its logical length.
 	if size != allocated {
 		t.Fatalf("old downloads size = %d, want the %d allocated bytes, not the %d-byte logical length", size, allocated, logical)

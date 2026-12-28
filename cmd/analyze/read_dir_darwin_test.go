@@ -228,7 +228,7 @@ func TestDecodeBulkScanEntryRequiresMountStatusAndAccTimeFlag(t *testing.T) {
 	binary.LittleEndian.PutUint32(fileRec[36:40], vtypeReg)
 	binary.LittleEndian.PutUint64(fileRec[40:48], 42)   // ino
 	binary.LittleEndian.PutUint32(fileRec[48:52], 1)    // nlink
-	binary.LittleEndian.PutUint64(fileRec[52:60], 4096) // totalSize
+	binary.LittleEndian.PutUint64(fileRec[52:60], 6)    // totalSize
 	binary.LittleEndian.PutUint64(fileRec[60:68], 4096) // allocSize
 	copy(fileRec[68:], "a.db\x00")
 
@@ -239,9 +239,12 @@ func TestDecodeBulkScanEntryRequiresMountStatusAndAccTimeFlag(t *testing.T) {
 	if !fileEntry.bulkOK || fileEntry.hasAccTime {
 		t.Fatalf("got bulkOK=%v hasAccTime=%v, want true, false", fileEntry.bulkOK, fileEntry.hasAccTime)
 	}
-	_, atime, err := fileEntry.actualSize("/tmp/a.db")
+	size, atime, err := fileEntry.actualSize("/tmp/a.db")
 	if err != nil {
 		t.Fatalf("actualSize: %v", err)
+	}
+	if size != 4096 {
+		t.Fatalf("actualSize = %d, want the 4096 allocated bytes of a 6-byte file", size)
 	}
 	if !atime.IsZero() {
 		t.Fatalf("actualSize access time = %v, want zero time", atime)

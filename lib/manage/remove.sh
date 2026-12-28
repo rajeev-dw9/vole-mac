@@ -282,7 +282,7 @@ remove_mole() {
     if [[ ! -t 0 && "${MOLE_TEST_MODE:-0}" != "1" ]]; then
         echo ""
         log_error "Removal confirmation needs an interactive terminal; Vole was not removed."
-        log_info "Run vole remove from an interactive terminal, or use vole remove --dry-run to preview"
+        log_info "Run $(mole_cli_name) remove from an interactive terminal, or use $(mole_cli_name) remove --dry-run to preview"
         exit 1
     fi
 
@@ -300,7 +300,7 @@ remove_mole() {
         else
             echo ""
             log_error "Could not read the removal confirmation; Vole was not removed."
-            log_info "Run vole remove from an interactive terminal; nothing was changed"
+            log_info "Run $(mole_cli_name) remove from an interactive terminal; nothing was changed"
             exit 1
         fi
     fi
@@ -319,12 +319,21 @@ remove_mole() {
 
     local has_error=false
     # Recheck after confirmation in case a link changed while the prompt waited.
+    # Check every link before removing any: one own link may point at another,
+    # and removing that one first would leave the first unrecognized.
     local own_entry=""
     own_entry=$(_remove_own_entry) || own_entry=""
+    local -a verified_links=()
     for own_link in ${own_links[@]+"${own_links[@]}"}; do
-        if ! _remove_is_own_link "$own_link" "$own_entry"; then
-            continue
+        if _remove_is_own_link "$own_link" "$own_entry"; then
+            verified_links+=("$own_link")
+        elif [[ -e "$own_link" || -L "$own_link" ]]; then
+            log_warning "Left $own_link in place: it changed while waiting"
+            has_error=true
         fi
+    done
+    for own_link in ${verified_links[@]+"${verified_links[@]}"}; do
+        [[ -L "$own_link" ]] || continue
         if [[ ! -w "$(dirname "$own_link")" ]]; then
             if [[ "${MOLE_TEST_MODE:-0}" == "1" || "${MOLE_TEST_NO_AUTH:-0}" == "1" ]]; then
                 log_warning "Could not remove $own_link: admin access is unavailable in test mode"

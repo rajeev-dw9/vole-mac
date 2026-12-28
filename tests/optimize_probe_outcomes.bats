@@ -314,6 +314,23 @@ EOF
 	[[ "$output" == *"FAILED=0 ATTENTION=1"* ]] || { echo "$output"; return 1; }
 }
 
+@test "login item audit prints a hostile item name as plain text" {
+	run env HOME="$TEST_HOME/login-escapes" PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc <<'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/core/common.sh"
+source "$PROJECT_ROOT/lib/optimize/tasks.sh"
+unset MOLE_TEST_NO_AUTH MOLE_TEST_MODE
+mkdir -p "$HOME"
+_login_item_build_app_inventory() { : > "$1"; }
+_login_items_snapshot() { printf '%s\t\n' 'Bad\e[31m\033[2J'; }
+_login_item_app_exists() { return 1; }
+execute_optimization login_items_audit
+EOF
+	[[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+	[[ "$output" == *"Broken login item: "*"Bad"*"(app not found)"* ]] || { echo "$output"; return 1; }
+	[[ "$output" != *$'\033[2J'* && "$output" != *$'Bad\033'* ]] || { echo "$output" | cat -v; return 1; }
+}
+
 @test "login item audit reuses one fallback app inventory" {
 	run env HOME="$TEST_HOME/login-shared-inventory" PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc <<'EOF'
 set -euo pipefail
@@ -455,7 +472,7 @@ EOF
 
 	[[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
 	[[ "$output" == *"Failed to scan old saved states"* ]] || return 1
-	[[ "$output" != *"App saved states optimized"* ]] || return 1
+	[[ "$output" != *"No saved states older than"* ]] || return 1
 	[[ "$output" != *"Failed to remove"* ]] || return 1
 }
 
@@ -601,7 +618,7 @@ done
 EOF
 
 	[[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
-	[[ "$output" == *"App saved states optimized"* ]] || return 1
+	[[ "$output" == *"No saved states older than"* ]] || return 1
 	[[ "$output" != *"imed out"* ]]
 }
 
@@ -647,7 +664,7 @@ EOF
 	[[ "$output" == *"Failed to scan old saved states"* ]] || return 1
 	[[ "$output" == *"Failed to scan shared file lists"* ]] || return 1
 	[[ "$output" == *"Launch Agents all healthy"* ]] || return 1
-	[[ "$output" != *"App saved states optimized"* ]] || return 1
+	[[ "$output" != *"No saved states older than"* ]] || return 1
 	[[ "$output" != *"Shared file lists all healthy"* ]] || return 1
 	[[ "$output" != *"imed out"* ]]
 }
@@ -697,7 +714,7 @@ EOF
 
 	[[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
 	[[ "$output" == *"Launch Agent com.test.broken: program missing at /nonexistent/missing_agent_binary"* ]] || return 1
-	[[ "$output" == *"App saved states optimized"* ]] || return 1
+	[[ "$output" == *"No saved states older than"* ]] || return 1
 	[[ "$output" != *"Launch Agents all healthy"* ]] || return 1
 	[[ "$output" != *"imed out"* ]]
 }

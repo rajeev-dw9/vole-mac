@@ -113,6 +113,9 @@ func TestValidateTrashTargetRejectsOrbStackLiveData(t *testing.T) {
 		filepath.Join(home, "Library", "Group Containers", "HUAQ24HBR6.dev.orbstack", "data", "data.img.raw"),
 		filepath.Join(home, ".orbstack"),
 		filepath.Join(home, ".orbstack", "state.db"),
+		filepath.Join(home, "OrbStack"),
+		filepath.Join(home, "OrbStack", "docker"),
+		filepath.Join(home, "orbstack", "docker", "volumes", "db"),
 	}
 
 	for _, path := range tests {
@@ -121,6 +124,35 @@ func TestValidateTrashTargetRejectsOrbStackLiveData(t *testing.T) {
 				t.Fatalf("validateTrashTarget(%q) error = %v, want protected path error", path, err)
 			}
 		})
+	}
+}
+
+func TestValidateTrashTargetRejectsOrbStackMountThroughAliases(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	docker := filepath.Join(home, "OrbStack", "docker")
+	if err := os.MkdirAll(docker, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	aliases := t.TempDir()
+	for name, target := range map[string]string{"home": home, "docker": docker} {
+		if err := os.Symlink(target, filepath.Join(aliases, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{filepath.Join(aliases, "home", "OrbStack"), filepath.Join(aliases, "docker")} {
+		if err := validateTrashTarget(path); err == nil || !strings.Contains(err.Error(), "protected path") {
+			t.Errorf("validateTrashTarget(%q) error = %v, want protected path error", path, err)
+		}
+	}
+	// Only the folder OrbStack mounts, not everything of that name.
+	for _, path := range []string{filepath.Join(home, "OrbStack-old"), filepath.Join(home, "src", "OrbStack")} {
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := validateTrashTarget(path); err != nil {
+			t.Errorf("unrelated folder refused: %v", err)
+		}
 	}
 }
 

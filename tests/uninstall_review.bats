@@ -546,7 +546,9 @@ SH
 }
 
 run_non_tty_confirmation() {
-    local input_mode="$1" dry_run="${2:-0}" expected_rc=3 expected_text='interactive terminal'
+    local input_mode="$1" dry_run="${2:-0}" expected_rc=3 expected_text
+    # `vole` is not on PATH in Vole.app, so the advice names this copy.
+    expected_text="Run $(printf '%q' "$PROJECT_ROOT/vole") uninstall from an interactive terminal"
     if [[ "$dry_run" == 1 ]]; then
         expected_rc=4
         expected_text='Dry run complete'

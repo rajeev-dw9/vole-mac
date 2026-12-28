@@ -294,8 +294,8 @@ EOF
 		echo "$output"
 		return 1
 	}
-	[[ "$output" == *"[uninstall] REMOVED $HOME/Library/LaunchAgents/com.example.foo.plist (launchctl unload)"* ]] || return 1
-	[[ "$output" == *"[uninstall] REMOVED gui/$(id -u)/com.example.foo.LoginHelper (launchctl bootout)"* ]] || return 1
+	[[ "$output" == *"[uninstall] STOPPED $HOME/Library/LaunchAgents/com.example.foo.plist (launchctl unload)"* ]] || return 1
+	[[ "$output" == *"[uninstall] STOPPED gui/$(id -u)/com.example.foo.LoginHelper (launchctl bootout)"* ]] || return 1
 	[[ "$output" == *"[uninstall] REMOVED Gone (login item)"* ]] || return 1
 	[[ "$output" == *"[uninstall] REMOVED /Applications/Gone.app (dock entry)"* ]] || return 1
 }

@@ -124,14 +124,17 @@ func parsePMSet(raw string, health string, cycles int, capacity int) []BatterySt
 			continue
 		}
 
-		out = append(out, BatteryStatus{
-			Percent:    percent,
-			Status:     status,
-			TimeLeft:   timeLeft,
-			Health:     health,
-			CycleCount: cycles,
-			Capacity:   capacity,
-		})
+		battery := BatteryStatus{Percent: percent, Status: status, TimeLeft: timeLeft}
+		source := strings.TrimSpace(line)
+		if strings.HasPrefix(source, "-InternalBattery") {
+			battery.Health, battery.CycleCount, battery.Capacity = health, cycles, capacity
+		} else {
+			// A UPS is on the same list. The condition, cycles and capacity
+			// belong to the Mac's own battery, not to it.
+			name, _, _ := strings.Cut(strings.TrimPrefix(source, "-"), " (id=")
+			battery.Name = strings.TrimSpace(name)
+		}
+		out = append(out, battery)
 	}
 	return out
 }
@@ -450,13 +453,11 @@ func parseAppleSmartBatteryThermal(out string) ThermalStatus {
 			batteryAbsent = installed == "No"
 		}
 
-		// AppleSmartBattery reports battery temperature in centi-degrees Celsius.
-		if tempRaw, found := parseIORegFloatValue(line, "Temperature"); found && tempRaw > 0 {
-			if tempRaw < 1000 {
-				// Some fixtures and non-Apple platforms report Celsius directly.
-				thermal.BatteryTemp = tempRaw
-			} else {
-				thermal.BatteryTemp = float64(tempRaw) / 100.0
+		// AppleSmartBattery reports battery temperature in centi-degrees Celsius,
+		// signed. A value no battery can have is ignored.
+		if raw, found := parseIORegSignedNumber(line, "Temperature"); found {
+			if celsius := raw / 100.0; celsius >= -40 && celsius <= 120 {
+				thermal.BatteryTemp = celsius
 			}
 		}
 

@@ -12,6 +12,13 @@ if [[ "$EUID" -eq 0 ]]; then
     exit 1
 fi
 
+# Every path Vole cleans is built from HOME. An empty value or / would turn
+# ~/Library/Caches into the system's /Library/Caches.
+if [[ "${HOME:-}" != /* || ! -d "$HOME" || "$HOME" -ef / ]]; then
+    printf '%s\n' 'HOME is not set to a home folder. Set HOME to your own home folder, then retry Vole.' >&2
+    exit 1
+fi
+
 # Refuse an unknown working directory before path resolution or user state.
 # Keep valid cwd unchanged: analyze and other commands accept relative paths.
 # Bash may print its own startup diagnostic before this script can run.
@@ -154,10 +161,19 @@ mole_dispatch_early "$@"
 source "$SCRIPT_DIR/lib/core/common.sh"
 source "$SCRIPT_DIR/lib/core/commands.sh"
 
-trap cleanup_temp_files EXIT INT TERM
+# The signal traps must exit: a handler that returns lets an interrupted
+# prompt read on, and the next Enter still confirms it.
+mole_save_tty
+trap 'mole_restore_tty; cleanup_temp_files' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Version and tagline
-VERSION="1.77.0"
+# The name stays on its own line: packaging and Vole.app read VERSION from this
+# file and accept only a bare number there.
+VERSION="2.0.0"
+VERSION_NAME="Birch"
+ENGINE_BASE="Mole CLI 1.77.0"
 MOLE_TAGLINE="Deep clean and optimize your Mac."
 
 is_touchid_configured() {
@@ -236,6 +252,7 @@ interactive_main_menu() {
     brand_banner="$(show_brand_banner)"
     MAIN_MENU_BANNER="$brand_banner"
 
+    # shellcheck disable=SC2120 # The TERM trap passes a status.
     cleanup_and_exit() {
         # An interrupted read_key subshell can leave echo and canonical input off.
         if [[ -n "$original_stty" ]]; then
@@ -243,7 +260,7 @@ interactive_main_menu() {
         fi
         show_cursor
         mole_report_program_status clear
-        exit 0
+        exit "${1:-0}"
     }
 
     launch_menu_command() {
@@ -253,6 +270,7 @@ interactive_main_menu() {
     }
 
     trap cleanup_and_exit INT
+    trap 'cleanup_and_exit 143' TERM
     hide_cursor
     # OSC 7501 (#2072): idle while the menu waits, cleared when it is left. A
     # launched command reports working and ends this process, which drops it.
@@ -365,6 +383,7 @@ main() {
             ;;
         "remove")
             local dry_run_remove=false
+            [[ "${MOLE_DRY_RUN:-0}" != "1" ]] || dry_run_remove=true
             for arg in "${args[@]:1}"; do
                 case "$arg" in
                     "--dry-run" | "-n") dry_run_remove=true ;;

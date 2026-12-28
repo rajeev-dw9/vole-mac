@@ -44,7 +44,16 @@ _user_safe_clean_process_guarded() {
 }
 
 clean_trash() {
-    if is_path_whitelisted "$HOME/.Trash"; then
+    # `clean --keep-trash`. The app passes it when its preview listed no Trash,
+    # so nothing put there since, or hidden from the app, is emptied unseen.
+    [[ "${CLEAN_KEEP_TRASH:-false}" != "true" ]] || return 0
+    # The Trash also counts as protected when one item in it is. Only an entry
+    # that covers anything put in it, asked with a name nothing has, keeps all of
+    # it; otherwise each item is checked below.
+    if is_path_whitelisted "$HOME/.Trash" && is_path_whitelisted "$HOME/.Trash/vole any item"; then
+        stop_section_spinner
+        echo -e "  ${GRAY}${ICON_WARNING}${NC} Trash · kept (protected)"
+        note_activity
         return 0
     fi
     stop_section_spinner
@@ -63,7 +72,7 @@ clean_trash() {
     # blocked mo clean on user confirmation. Volume Trashes
     # (/Volumes/*/.Trashes/<uid>/) are not handled here; mo clean only manages
     # the user's home Trash.
-    local trash_count
+    local trash_count kept_count=0
     trash_count=$(command find "$HOME/.Trash" -mindepth 1 -maxdepth 1 -print0 2> /dev/null |
         tr -dc '\0' | wc -c | tr -d ' ' || echo "0")
     [[ "$trash_count" =~ ^[0-9]+$ ]] || trash_count="0"
@@ -76,9 +85,12 @@ clean_trash() {
             start_section_spinner "Measuring Trash..."
             while IFS= read -r -d '' trash_item; do
                 [[ -e "$trash_item" || -L "$trash_item" ]] || continue
-                if is_path_whitelisted "$trash_item" 2> /dev/null ||
-                    (declare -f holds_compiled_model_cache > /dev/null 2>&1 &&
-                        holds_compiled_model_cache "$trash_item" 2> /dev/null); then
+                if is_path_whitelisted "$trash_item" 2> /dev/null; then
+                    kept_count=$((kept_count + 1))
+                    continue
+                fi
+                if (declare -f holds_compiled_model_cache > /dev/null 2>&1 &&
+                    holds_compiled_model_cache "$trash_item" 2> /dev/null); then
                     continue
                 fi
                 local trash_item_kb
@@ -123,6 +135,7 @@ clean_trash() {
                 echo -e "  ${YELLOW}${ICON_DRY_RUN}${NC} Trash · would empty, $(mole_count_label "$preview_count" item)"
                 note_activity
             fi
+            _report_kept_trash_items "$kept_count"
         fi
         return 0
     fi
@@ -140,7 +153,9 @@ clean_trash() {
     local skipped_count=0
     local processed_count=0
     while IFS= read -r -d '' item; do
-        if safe_remove "$item" true; then
+        if is_path_whitelisted "$item"; then
+            kept_count=$((kept_count + 1))
+        elif safe_remove "$item" true; then
             cleaned_count=$((cleaned_count + 1))
         else
             skipped_count=$((skipped_count + 1))
@@ -168,6 +183,13 @@ clean_trash() {
         echo -e "  ${GRAY}${ICON_WARNING}${NC} Trash · $(mole_count_label "$skipped_count" item) could not be removed"
         note_activity
     fi
+    _report_kept_trash_items "$kept_count"
+}
+
+_report_kept_trash_items() {
+    [[ $1 -gt 0 ]] || return 0
+    echo -e "  ${GRAY}${ICON_WARNING}${NC} Trash · $(mole_count_label "$1" "protected item") kept"
+    note_activity
 }
 
 # Check whether a candidate user-cache root overlaps an env-relocated tool home
@@ -447,6 +469,11 @@ _clean_user_log_directory() {
             fi
             continue
         fi
+        if [[ "$_MOLE_USER_LOG_ROOT" == "$HOME/Library/Logs" ]] &&
+            { _clean_skipped_section_owns "${entry##*/}" || _clean_skipped_leftovers_own "$entry"; }; then
+            debug_log "User app logs: kept ${entry##*/}, its section is left out"
+            continue
+        fi
         targets+=("$entry")
     done
     [[ ${#targets[@]} -gt 0 ]] || return 0
@@ -459,7 +486,123 @@ _clean_user_log_directory() {
     return 0
 }
 
+# Whether a section left out with `clean --skip-section` has rows of its own for a
+# folder that a broader sweep would take whole: ~/Library/Caches and Logs under
+# User essentials, sandbox containers under App caches, app folders under
+# Application Support. Without this, leaving out Browsers still cleared
+# Chromium's cache through the "User app cache" row. $1 is the folder's name, a
+# cache name or a bundle id. A name listed here only ever keeps more, so tool and
+# browser folders that have no row yet are listed as well. A new row under
+# ~/Library/Caches or ~/Library/Logs needs its folder here (tests/clean_core.bats).
+_clean_skipped_section_owns() {
+    [[ -n "${CLEAN_SKIPPED_SECTIONS[*]-}" ]] || return 1
+    declare -F clean_section_enabled > /dev/null || return 1
+    local folder section
+    # Row globs match any letter case on the default macOS volume.
+    mole_ascii_lowercase folder "$1"
+    local -a owners=()
+    case "$folder" in
+        claude | sentrycrash) owners=("Developer tools" "Apps & utilities") ;;
+        google) owners=("Browsers" "Developer tools") ;;
+        com.apple.akd | com.apple.applemediaservices | com.apple.duetexpertd | com.apple.helpd | \
+            com.apple.iconservices* | com.apple.parsecd | com.apple.photoanalysisd | com.apple.python | \
+            com.apple.quicklook.thumbnailcache | com.apple.webkit.networking | geoservices | "quick look")
+            owners=("App caches")
+            ;;
+        arc | bravesoftware | browseros | chromium | comet | dia | firefox | "microsoft edge" | mozilla | \
+            orion | qqbrowser3 | vivaldi | yandex | zen | com.apple.safari | com.ardia.browser | \
+            com.brave.browser* | com.google.chrome* | com.kagi.kagimacos | com.microsoft.edgemac* | \
+            com.operasoftware.opera* | com.tencent.qqbrowser3 | com.vivaldi.vivaldi* | \
+            company.thebrowser.* | net.imput.helium | org.chromium.chromium | org.mozilla.firefox*)
+            owners=("Browsers")
+            ;;
+        com.alibaba.teambitiondisk | com.apple.iwork.* | com.apple.mail | com.baidu.netdisk | \
+            com.box.desktop | com.dropbox.* | com.getdropbox.dropbox | com.google.googledrive | \
+            com.kingsoft.wpsoffice.mac | com.microsoft.excel | com.microsoft.onedrive | \
+            com.microsoft.outlook | com.microsoft.powerpoint | com.microsoft.word | org.mozilla.thunderbird)
+            owners=("Cloud & Office")
+            ;;
+        antigravity | cocoapods | code | "codebuddy cn" | codebuddyextension | codex | composer | \
+            coresimulator | curl | cursor | electron | filo | go-build | homebrew | jetbrains | kscrash | \
+            mise | ms-playwright-mcp | node-gyp | pdm | pip | pnpm | postman | pypoetry | qoder | \
+            redis-desktop-manager | typescript | uv | wget | yarn | zed | com.apple.dt.* | \
+            com.charlesproxy.charles | com.crashlytics.data | com.dbeaver.* | com.docker.docker | \
+            com.eggerapps.sequel-pro | com.getpaw.paw | com.github.githubdesktop | com.konghq.insomnia | \
+            com.mongodb.compass | com.navicat.* | com.openai.codex | com.postmanlabs.mac | \
+            com.proxyman.nsproxy | com.redis.redisinsight | com.sequel-ace.sequel-ace | \
+            com.sublimetext.* | com.tinyapp.tableplus | com.unity3d.* | com.wondershare.installer | \
+            org.swift.swiftpm)
+            owners=("Developer tools")
+            ;;
+        adobe | discord | figma | idingtalk | klee_desktop | larkinternational | larkshell | legcord | \
+            mihomo-party | minecraft | notion | obsidian | pcsx2 | quark | rpcs3 | slack | spacedrive | \
+            steam | stremio | vesktop | warp.log | wetype | battle.net | cn.futu.niuniu.nx | \
+            com.adobe.* | com.airmail.* | com.alibaba.alilang.osx | com.anthropic.claudefordesktop | \
+            com.any.do.* | com.anydesk.* | com.apple.finalcut | com.apple.music | com.apple.podcasts | \
+            com.apple.tv | com.autodesk.* | com.bear-writer.* | com.blackmagic-design.davinciresolve | \
+            com.blizzard.battle.net | com.bob-build.bob | com.bohemiancoding.sketch3 | \
+            com.bytedance.macos.feishu | com.charlessoft.pacifist | com.cleanshot.* | \
+            com.colliderli.iina | com.douyu.* | com.downie.downie-* | com.ea.* | \
+            com.epicgames.epicgameslauncher | com.eudic.* | com.evernote.* | com.feishu.* | \
+            com.figma.agent | com.figma.desktop | com.filo.client | com.flomoapp.mac | com.folx.* | \
+            com.gog.galaxy | com.huya.* | com.ideasoncanvas.mindnode | com.iqiyi.player | \
+            com.klee.desktop | com.kugou.mac | com.kuwo.mac | com.lmstudio.lmstudio | com.logseq.* | \
+            com.maxon.cinema4d | com.microsoft.teams2 | com.mitchellh.ghostty | com.neatdownloadmanager | \
+            com.netease.163music | com.openai.chat | com.orabrowser.app | com.qbittorrent.qbittorrent | \
+            com.ranchero.netnewswire-evergreen | com.readdle.smartemail-mac | com.reincubate.camo | \
+            com.riotgames.* | com.runjuu.input-source-pro | com.runningwithcrayons.alfred | \
+            com.sketchup.* | com.skype.skype | com.sunlogin.* | com.teamviewer.* | com.tencent.meeting | \
+            com.tencent.qq | com.tencent.qqmusic | com.tencent.qqmusicmac | com.tencent.tenvideo | \
+            com.tencent.weworkmac | com.tencent.xinwechat | com.todesk.* | com.todoist.mac.todoist | \
+            com.tw93.miaoyan | com.valvesoftware.steam | com.wuziqi.senplayer | com.xnipapp.xnip | \
+            com.yinxiang.* | com.youdao.youdaodict | cx.c3.theunarchiver | dd.work.exclusive4aliding | \
+            dev.warp.warp-stable | io.mpv | is.follow | macos-wakatime.wakatime | md.obsidian | \
+            net.pcsx2.pcsx2 | net.rpcs3.rpcs3 | net.telestream.screenflow10 | net.whatsapp.whatsapp | \
+            net.xmac.aria2gui | notion.id | org.blenderfoundation.blender | org.m0k.transmission | \
+            org.videolan.vlc | ru.keepcoder.telegram | smart.stremio* | tv.danmaku.bili | \
+            tv.plex.player.desktop | us.zoom.xos | ws.stash.app.mac)
+            owners=("Apps & utilities")
+            ;;
+        lima | com.parallels.* | com.utmapp.utm | com.vmware.fusion) owners=("Virtualization") ;;
+        com.apple.amp.mediasevicesd | com.apple.rosetta.update) owners=("Apple Silicon updates") ;;
+        *) return 1 ;;
+    esac
+    for section in "${owners[@]}"; do
+        clean_section_enabled "$section" || return 0
+    done
+    return 1
+}
+
+# The same question for App leftovers, whose rows follow from what is installed:
+# a bundle id folder of no installed app that nothing touched for a while. When
+# the installed apps cannot be listed, every such folder counts. The Spotlight
+# lookup of the section itself is left out; it could only keep less.
+# Callers hold _MOLE_LEFTOVER_APPS: empty until asked, then the list's file or "none".
+_clean_skipped_leftovers_own() {
+    [[ -n "${CLEAN_SKIPPED_SECTIONS[*]-}" ]] || return 1
+    declare -F clean_section_enabled scan_installed_apps _orphan_path_is_stale > /dev/null || return 1
+    ! clean_section_enabled "App leftovers" || return 1
+    local bundle_id="${1##*/}" stale_rc=0
+    case "$bundle_id" in
+        com.* | org.* | net.* | io.*) ;;
+        *) return 1 ;;
+    esac
+    # Never a leftover, so the sweep decides as usual.
+    ! should_protect_data "$bundle_id" || return 1
+    if [[ -z "$_MOLE_LEFTOVER_APPS" ]]; then
+        if ! _MOLE_LEFTOVER_APPS=$(create_temp_file) || ! scan_installed_apps "$_MOLE_LEFTOVER_APPS"; then
+            _MOLE_LEFTOVER_APPS="none"
+        fi
+    fi
+    [[ "$_MOLE_LEFTOVER_APPS" != "none" ]] || return 0
+    ! grep -Fxq -- "$bundle_id" "$_MOLE_LEFTOVER_APPS" 2> /dev/null || return 1
+    _orphan_path_is_stale "$1" "$ORPHAN_AGE_THRESHOLD" || stale_rc=$?
+    # An interrupted walk proves nothing, so the folder stays.
+    [[ $stale_rc -ne 1 ]]
+}
+
 clean_user_essentials() {
+    local _MOLE_LEFTOVER_APPS=""
     start_section_spinner "Scanning caches..."
     # Deno's default root sits inside the otherwise broad user-cache sweep,
     # but `deno clean` removes the entire DENO_DIR, including origin storage
@@ -498,11 +641,18 @@ clean_user_essentials() {
             # Homebrew's api/ holds formula_names.txt and cask_names.txt that
             # zsh completion rebuilds from (#2110); the Homebrew section runs
             # `brew cleanup` for downloads, like Mole Mac's downloads-only row.
+            # rclone keeps files written to a mount but not uploaded yet in vfs/,
+            # possibly their only copy.
             case "${user_cache_target##*/}" in
                 # The Browsers row owns Ardia's Chromium caches. Keep its Sparkle state.
                 # TypeScript's typings cache is owned by clean_dev_frontend with editor guards.
-                Google | mbx | Homebrew | com.ardia.browser | typescript | TypeScript) continue ;;
+                Google | mbx | Homebrew | rclone | com.ardia.browser | typescript | TypeScript) continue ;;
             esac
+            if _clean_skipped_section_owns "${user_cache_target##*/}" ||
+                _clean_skipped_leftovers_own "$user_cache_target"; then
+                debug_log "User app cache: kept ${user_cache_target##*/}, its section is left out"
+                continue
+            fi
             # Another Chromium browser keeps its live cache in a plain folder
             # here the way Chrome does under Google; leave it while that
             # browser runs and sweep it as before once it quits.
@@ -1611,6 +1761,7 @@ clean_app_caches() {
             fi
             [[ "${container_dir##*/}" != .* ]] || continue
             [[ -d "$container_dir/Data/Library/Caches" ]] || continue
+            ! _clean_skipped_section_owns "${container_dir##*/}" || continue
             process_container_cache "$container_dir" "$scan_file" || container_rc=$?
             [[ $container_rc -eq 0 ]] || break
         done
@@ -3080,6 +3231,7 @@ clean_application_support_logs() {
         local app_name="${app_dir##*/}"
         app_count=$((app_count + 1))
         update_progress_if_needed "$app_count" "$total_apps" last_progress_update 1 "Application Support" || true
+        ! _clean_skipped_section_owns "$app_name" || continue
         local is_protected=false
         if is_path_whitelisted "$app_dir" 2> /dev/null; then
             is_protected=true

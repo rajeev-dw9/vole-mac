@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"syscall"
 	"time"
 )
 
@@ -12,6 +14,10 @@ import (
 // (network, disk IO) stay accurate across ticks.
 func runWatchMode(interval time.Duration) {
 	runWatchStdout(interval)
+}
+
+func stdoutClosed(err error) bool {
+	return errors.Is(err, syscall.EPIPE) || errors.Is(err, os.ErrClosed)
 }
 
 // runWatchStdout emits the first snapshot immediately (so the consumer paints
@@ -32,7 +38,11 @@ func runWatchStdout(interval time.Duration) {
 		}
 		if !result.data.CollectedAt.IsZero() {
 			if err := enc.Encode(result.data); err != nil {
-				return // stdout closed; parent died, nothing left to feed.
+				if !stdoutClosed(err) {
+					fmt.Fprintf(os.Stderr, "status: %v\n", err)
+					os.Exit(1)
+				}
+				return // parent died, nothing left to feed.
 			}
 		}
 		time.Sleep(delay)

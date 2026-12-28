@@ -92,7 +92,10 @@ unset _mole_src _mole_dir
 source "$SCRIPT_DIR/../lib/core/common.sh"
 
 # Clean temp files on exit.
-trap cleanup_temp_files EXIT INT TERM
+trap cleanup_temp_files EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+mole_save_tty
 source "$SCRIPT_DIR/../lib/ui/menu_paginated.sh"
 source "$SCRIPT_DIR/../lib/ui/app_selector.sh"
 source "$SCRIPT_DIR/../lib/uninstall/steam.sh"
@@ -495,7 +498,8 @@ uninstall_acquire_metadata_lock() {
             return 1
         fi
 
-        # Clean stale lock if older than 5 minutes.
+        # The work under the lock is one awk merge and one mv, so a lock older
+        # than ten seconds belongs to a process that was killed.
         if [[ -d "$lock_dir" ]]; then
             local lock_mtime
             lock_mtime=$(get_file_mtime "$lock_dir")
@@ -503,7 +507,7 @@ uninstall_acquire_metadata_lock() {
             if [[ "$lock_mtime" =~ ^[0-9]+$ && $lock_mtime -gt 0 ]]; then
                 local lock_age
                 lock_age=$(($(get_epoch_seconds) - lock_mtime))
-                if [[ "$lock_age" =~ ^-?[0-9]+$ && $lock_age -gt 300 ]]; then
+                if [[ "$lock_age" =~ ^-?[0-9]+$ && $lock_age -gt 10 ]]; then
                     rmdir "$lock_dir" 2> /dev/null || true
                 fi
             fi
@@ -553,6 +557,9 @@ start_uninstall_metadata_refresh() {
     }
 
     (
+        # Closing the terminal must not kill the refresh while it holds the
+        # cache lock: the next scans would wait for the leftover lock.
+        trap '' HUP
         _refresh_debug() {
             if [[ "${MO_DEBUG:-}" == "1" ]]; then
                 local ts
@@ -893,11 +900,28 @@ uninstall_app_is_directly_in_search_root() {
     return 1
 }
 
+# The app bundle this engine runs from, physical path; empty for a checkout.
+_MOLE_UNINSTALL_OWN_APP="$(cd "$SCRIPT_DIR/.." && /bin/pwd -P)" || _MOLE_UNINSTALL_OWN_APP=""
+case "$_MOLE_UNINSTALL_OWN_APP" in
+    *.app/Contents/Resources | *.app/Contents/Resources/*)
+        _MOLE_UNINSTALL_OWN_APP="${_MOLE_UNINSTALL_OWN_APP%%.app/Contents/Resources*}.app"
+        ;;
+    *) _MOLE_UNINSTALL_OWN_APP="" ;;
+esac
+
+# Vole itself is not an uninstall target: trashing it would move the engine
+# away while it is still working. `vole remove` covers its settings.
+uninstall_app_is_vole_itself() {
+    [[ "${2:-}" == "io.github.vole.Vole" ]] && return 0
+    [[ -n "${_MOLE_UNINSTALL_OWN_APP:-}" && "$1" -ef "$_MOLE_UNINSTALL_OWN_APP" ]]
+}
+
 uninstall_app_is_currently_eligible() {
     local app_path="$1"
     local bundle_id="${2:-}"
 
     [[ -n "$app_path" && -e "$app_path" ]] || return 1
+    ! uninstall_app_is_vole_itself "$app_path" "$bundle_id" || return 1
 
     if [[ -n "$bundle_id" && "$bundle_id" != "unknown" ]] && should_protect_from_uninstall "$bundle_id"; then
         return 1
@@ -1684,7 +1708,7 @@ _scan_finalize_index() {
     local current_epoch
     current_epoch=$(get_epoch_seconds)
     local metadata_total=0
-    metadata_total=$(wc -l < "$merged_file" 2> /dev/null || echo "0")
+    metadata_total=$(wc -l < "$merged_file" 2> /dev/null | tr -d ' ') || metadata_total=0
     [[ "$metadata_total" =~ ^[0-9]+$ ]] || metadata_total=0
     update_scan_status "Collecting metadata..." "0" "$metadata_total"
 
@@ -2125,6 +2149,7 @@ cleanup() {
     local exit_code="${1:-$?}"
     trap - EXIT INT TERM
     stop_uninstall_interactive_screen
+    mole_restore_tty
     if [[ -n "${sudo_keepalive_pid:-}" ]]; then
         kill "$sudo_keepalive_pid" 2> /dev/null || true
         wait "$sudo_keepalive_pid" 2> /dev/null || true
@@ -2163,7 +2188,7 @@ uninstall_warn_ambiguous_name() {
         IFS='|' read -r _ ambiguous_path _ <<< "${apps_data[$ambiguous_idx]}"
         echo "  $(mole_terminal_safe_text "$ambiguous_path")"
     done
-    echo "Run vole uninstall without a name to choose one, or pass one of these paths."
+    echo "Run $(mole_cli_name) uninstall without a name to choose one, or pass one of these paths."
 }
 
 # A query that starts with /, ./, ../ or ~/ names one bundle by its path, so
@@ -2199,6 +2224,50 @@ uninstall_app_index_for_path() {
             return 0
         fi
         idx=$((idx + 1))
+    done
+    return 1
+}
+
+# True when a query names Vole and the scan, which leaves Vole out, holds no
+# other app of exactly that name. Without this the substring pass would offer
+# some other app whose name contains "vole".
+uninstall_query_names_vole() {
+    local query="$1" row row_path row_name
+    # shellcheck disable=SC2088  # A quoted ~/ reaches us unexpanded; expand it here.
+    [[ "$query" == "~/"* ]] && query="$HOME/${query#"~/"}"
+    if uninstall_query_is_path "$1"; then
+        [[ -d "$query" ]] || return 1
+        uninstall_app_is_vole_itself "$query" "$(uninstall_resolve_bundle_id "$query" "")"
+        return
+    fi
+    case "$query" in
+        [Vv][Oo][Ll][Ee] | [Vv][Oo][Ll][Ee].[Aa][Pp][Pp]) ;;
+        *) return 1 ;;
+    esac
+    for row in "${apps_data[@]+"${apps_data[@]}"}"; do
+        IFS='|' read -r _ row_path row_name _ <<< "$row"
+        row_path="${row_path##*/}"
+        case "$row_name|${row_path%.[aA][pP][pP]}" in
+            [Vv][Oo][Ll][Ee]"|"* | *"|"[Vv][Oo][Ll][Ee]) return 1 ;;
+        esac
+    done
+    return 0
+}
+
+# True when several words are one app's name or path typed without quotes, which
+# match_apps_by_name tries before the single words: "Vole Editor" is not Vole.
+uninstall_words_name_one_app() {
+    [[ $# -gt 1 ]] || return 1
+    local joined="$*" row row_path row_names
+    if uninstall_query_is_path "$joined" && uninstall_app_index_for_path "$joined" > /dev/null; then
+        return 0
+    fi
+    mole_ascii_lowercase joined "$joined"
+    for row in "${apps_data[@]+"${apps_data[@]}"}"; do
+        IFS='|' read -r _ row_path row_names _ <<< "$row"
+        row_path="${row_path##*/}"
+        mole_ascii_lowercase row_names "$row_names|${row_path%.[aA][pP][pP]}"
+        [[ "$row_names" == *"$joined"* ]] && return 0
     done
     return 1
 }
@@ -2373,32 +2442,10 @@ match_apps_by_name() {
             found=true
         fi
 
-        # If no exact match, try substring match
-        if [[ "$found" == "false" ]]; then
-            idx=0
-            for app_data in "${apps_data[@]}"; do
-                local name_lower="${app_names_lower[$idx]}"
-                local dir_lower="${app_dirs_lower[$idx]}"
-
-                if [[ "$name_lower" == *"$search_lower"* || "$dir_lower" == *"$search_lower"* ]]; then
-                    local already=false
-                    local mi
-                    for mi in "${matched_indices[@]+"${matched_indices[@]}"}"; do
-                        [[ -z "$mi" ]] && continue
-                        [[ "$mi" == "$idx" ]] && already=true && break
-                    done
-                    if [[ "$already" == "false" ]]; then
-                        selected_apps+=("$app_data")
-                        matched_indices+=("$idx")
-                    fi
-                    found=true
-                fi
-                idx=$((idx + 1))
-            done
-        fi
-
         # `mo uninstall --list` prints the cask token as uninstall_name for
         # Homebrew apps, so a token that names no app must still find its app.
+        # Before the substring pass: "github" is the token of GitHub Desktop
+        # and also part of another app's name.
         if [[ "$found" == "false" ]]; then
             local -a cask_indices=() cask_apps=()
             local cask_app cask_line cask_app_path cask_token cask_rc
@@ -2437,6 +2484,30 @@ match_apps_by_name() {
                 fi
                 found=true
             fi
+        fi
+
+        # If no exact match, try substring match
+        if [[ "$found" == "false" ]]; then
+            idx=0
+            for app_data in "${apps_data[@]}"; do
+                local name_lower="${app_names_lower[$idx]}"
+                local dir_lower="${app_dirs_lower[$idx]}"
+
+                if [[ "$name_lower" == *"$search_lower"* || "$dir_lower" == *"$search_lower"* ]]; then
+                    local already=false
+                    local mi
+                    for mi in "${matched_indices[@]+"${matched_indices[@]}"}"; do
+                        [[ -z "$mi" ]] && continue
+                        [[ "$mi" == "$idx" ]] && already=true && break
+                    done
+                    if [[ "$already" == "false" ]]; then
+                        selected_apps+=("$app_data")
+                        matched_indices+=("$idx")
+                    fi
+                    found=true
+                fi
+                idx=$((idx + 1))
+            done
         fi
 
         if [[ "$found" == "false" ]]; then
@@ -2627,8 +2698,10 @@ uninstall_list_apps() {
             "$size_display"
     done
 
-    printf '\n%d application(s)  |  Remove with: vole uninstall <UNINSTALL NAME>\n' "$total"
-    printf 'For a name several apps share, run vole uninstall without a name and choose one.\n\n'
+    local cli_name
+    cli_name=$(mole_cli_name)
+    printf '\n%d application(s)  |  Remove with: %s uninstall <UNINSTALL NAME>\n' "$total" "$cli_name"
+    printf 'For a name several apps share, run %s uninstall without a name and choose one.\n\n' "$cli_name"
     [[ -z "$brew_inventory_dir" ]] || rm -rf -- "$brew_inventory_dir" # SAFE: private read-only Homebrew inventory directory created above
     return 0
 }
@@ -2833,6 +2906,16 @@ main() {
             uninstall_abort "no applications available for uninstallation"
             return 1
         fi
+
+        local app_name_arg
+        for app_name_arg in "${app_name_args[@]}"; do
+            uninstall_query_names_vole "$app_name_arg" || continue
+            ! uninstall_words_name_one_app "${app_name_args[@]}" || break
+            rm -f "$apps_file" "${apps_file}.inventory" # SAFE: exact scan output and inventory sidecar
+            show_cursor
+            echo "Vole does not uninstall itself. Run $(mole_cli_name) remove, then move Vole.app to the Trash."
+            return 1
+        done
 
         local MOLE_UNINSTALL_NAME_AMBIGUOUS=false
         match_apps_by_name "${app_name_args[@]}"

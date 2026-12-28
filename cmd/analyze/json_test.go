@@ -404,3 +404,29 @@ func TestWriteJSONResultsSinglePathFailureWritesNothing(t *testing.T) {
 		t.Errorf("stdout = %q, want empty for a failed single target", buf.String())
 	}
 }
+
+func TestJSONLimitKeepsTheLargestAndCountsTheRest(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	dir := t.TempDir()
+	for name, size := range map[string]int{"a": 10_000, "b": 50_000, "c": 30_000, "d": 20_000} {
+		if err := os.WriteFile(filepath.Join(dir, name), make([]byte, size), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scan := defaultJSONScan()
+	all, err := scan.perform(dir, false)
+	if err != nil || len(all.Entries) != 4 || all.OmittedCount != 0 {
+		t.Fatalf("without a limit: %+v, %v", all, err)
+	}
+	scan.limit = 2
+	got, err := scan.perform(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Entries) != 2 || got.Entries[0].Name != "b" || got.Entries[1].Name != "c" {
+		t.Errorf("entries = %+v, want b and c", got.Entries)
+	}
+	if got.OmittedCount != 2 || got.OmittedSize != all.Entries[2].Size+all.Entries[3].Size || got.TotalSize != all.TotalSize {
+		t.Errorf("omitted = %d items, %d bytes, total %d; want 2 and the full total %d", got.OmittedCount, got.OmittedSize, got.TotalSize, all.TotalSize)
+	}
+}

@@ -374,7 +374,7 @@ EOF
     MOLE_DRY_RUN=0 run_perform_cleanup_with 0
 
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    local hint="⊙ Disk still 93% full, run vole analyze to see the biggest folders"
+    local hint="⊙ Disk still 93% full, run $(printf '%q' "$PROJECT_ROOT/vole") analyze to see the biggest folders"
     [[ "$output" == *"Free space: "*$'\n'"======"*$'\n\n'"$hint"* ]] || { echo "$output"; return 1; }
     [[ "$(grep -cF 'vole analyze' <<< "$output")" -eq 1 ]] || { echo "$output"; return 1; }
 }
@@ -679,4 +679,88 @@ EOF
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     [ "$(grep -c 'session started' "$log")" -eq 3 ] || { cat "$log"; return 1; }
     [ "$(grep -c 'session ended' "$log")" -eq 3 ] || { cat "$log"; return 1; }
+}
+
+# Runs only the User essentials step, whose body is $1.
+run_real_cleanup_step() {
+    run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_MODE=0 MOLE_TEST_NO_AUTH=1 STEP="$1" \
+        /bin/bash --noprofile --norc << 'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/bin/clean.sh"
+for fn in clean_finder_metadata clean_app_caches \
+    clean_browsers run_cloud_and_office_cleanup clean_developer_tools \
+    clean_user_gui_applications clean_virtualization_tools \
+    clean_application_support_logs clean_orphaned_app_data \
+    clean_orphaned_system_services clean_orphaned_container_stubs \
+    show_user_launch_agent_hint_notice \
+    clean_apple_silicon_caches clean_cached_device_firmware \
+    clean_time_machine_failed_backups check_large_file_candidates \
+    show_project_artifact_hint_notice; do
+    eval "$fn() { return 0; }"
+done
+eval "clean_user_essentials() { $STEP
+}"
+start_cleanup
+perform_cleanup
+EOF
+}
+
+@test "a run that could not remove something says so in the summary" {
+    mkdir -p "$HOME/Library/Caches/stuck/one" "$HOME/Library/Caches/stuck/two"
+    # shellcheck disable=SC2016
+    run_real_cleanup_step '
+        rm() {
+            [[ "$*" == *Caches/stuck* ]] || { command rm "$@"; return; }
+            echo "rm: Permission denied" >&2
+            return 1
+        }
+        safe_clean "$HOME/Library/Caches/stuck/one" "$HOME/Library/Caches/stuck/two" "Stuck caches"
+        # A later section tries the same folder again: still two items.
+        safe_clean "$HOME/Library/Caches/stuck/one" "Stuck cache"'
+    rm -rf "$HOME/Library/Caches/stuck"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"2 items could not be removed, the first (permission denied): ~/Library/Caches/stuck/one"* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *"already clean"* ]] || { echo "$output"; return 1; }
+}
+
+@test "an interrupted clean logs and reports what is already gone" {
+    local log="$HOME/Library/Logs/vole/operations.log"
+    rm -f "$log"
+    mkdir -p "$HOME/Library/Caches/stop-first" "$HOME/Library/Caches/stop-second"
+    echo x > "$HOME/Library/Caches/stop-first/f"
+    echo x > "$HOME/Library/Caches/stop-second/f"
+    # The signal arrives while the second rm is at work and leaves its folder.
+    # shellcheck disable=SC2016
+    run_real_cleanup_step '
+        rm() {
+            [[ "$*" == *stop-second* ]] || { command rm "$@"; return; }
+            command rm -f "$HOME/Library/Caches/stop-second/f"
+            kill -INT "$$"
+            return 130
+        }
+        safe_clean "$HOME/Library/Caches/stop-first" "$HOME/Library/Caches/stop-second" "Two caches"'
+    rm -rf "$HOME/Library/Caches/stop-second"
+    [ "$status" -eq 130 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"Cleanup stopped · 1 item already removed"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"May be partly removed: ~/Library/Caches/stop-second"* ]] || { echo "$output"; return 1; }
+    grep -q "FAILED .*stop-second" "$log" || { cat "$log"; return 1; }
+    grep -q 'clean .*session ended.* 1 item' "$log" || { cat "$log"; return 1; }
+}
+
+@test "a step stopped by a signal is counted and named in the interrupted summary" {
+    mkdir -p "$HOME/Library/Caches/stop-first" "$HOME/Library/Caches/stop-second"
+    echo x > "$HOME/Library/Caches/stop-first/f"
+    # Only rm sees this signal, so the run reaches its summary.
+    # shellcheck disable=SC2016
+    run_real_cleanup_step '
+        rm() {
+            [[ "$*" == *stop-second* ]] || { command rm "$@"; return; }
+            return 130
+        }
+        safe_clean "$HOME/Library/Caches/stop-first" "$HOME/Library/Caches/stop-second" "Two caches"'
+    rm -rf "$HOME/Library/Caches/stop-second"
+    [ "$status" -eq 130 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"Cleanup interrupted"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"May be partly removed: ~/Library/Caches/stop-second"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"· 1 item"* ]] || { echo "$output"; return 1; }
 }

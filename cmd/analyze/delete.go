@@ -41,6 +41,11 @@ func deletePathCmd(path string, counter *int64, audit *deleteAudit) tea.Cmd {
 		count, err := trashPathWithProgress(path, counter)
 		audit.record(path, err)
 		audit.end()
+		if os.IsNotExist(err) {
+			// The item went away since the scan: drop its row, as for a
+			// multi-selection below.
+			return deleteProgressMsg{done: true, removedPaths: []string{path}, logWarning: audit.warning()}
+		}
 		return deleteProgressMsg{
 			done:       true,
 			err:        err,
@@ -374,6 +379,10 @@ func isProtectedAnalyzeDeletePath(path string) bool {
 			return true
 		}
 
+		if isOrbStackMountPath(cleanPath, homeRoot) {
+			return true
+		}
+
 		if isICloudStructuralPath(cleanPath, homeRoot) {
 			return true
 		}
@@ -406,6 +415,24 @@ func isProtectedAnalyzeDeletePath(path string) bool {
 		}
 	}
 	return false
+}
+
+// isOrbStackMountPath reports whether path is ~/OrbStack or below it: the live
+// view of OrbStack's volumes and machines, not a copy of them. Only the parent
+// folder is looked up, never the mount itself, which can start the virtual
+// machine or hang.
+func isOrbStackMountPath(path, homeRoot string) bool {
+	for current := path; ; {
+		parent := filepath.Dir(current)
+		if parent == current {
+			return false
+		}
+		if strings.EqualFold(filepath.Base(current), "OrbStack") &&
+			(parent == homeRoot || isSameExistingPath(parent, homeRoot)) {
+			return true
+		}
+		current = parent
+	}
 }
 
 func isCriticalAnalyzeDeletePath(path string) bool {

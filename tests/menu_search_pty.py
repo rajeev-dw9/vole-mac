@@ -14,12 +14,13 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 
 child_script = r'''
+export LC_ALL=C
 source "$TEST_ROOT/lib/core/common.sh"
 source "$TEST_ROOT/lib/ui/menu_paginated.sh"
 set +e
 items=()
 for ((i = 1; i <= 40; i++)); do items+=("App $i"); done
-items+=("zebra target")
+items+=("zebra target" "微信" "Café")
 paginated_multi_select "Pick" "${items[@]}"
 '''
 
@@ -172,8 +173,8 @@ def check_word_search():
                 os.write(master, term)
                 output = read_until(master, output, b'Search: ' + term + b'_', 5)
                 output = read_until(master, output[mark:], b'selected)', 5)
-                # The header counts the matches of the 41 rows; the list follows it.
-                assert (b'(1/41;' if found else b'(0/41;') in output, (term, output[-200:])
+                # The header counts the matches of the 43 rows; the list follows it.
+                assert (b'(1/43;' if found else b'(0/43;') in output, (term, output[-200:])
                 print('PASS: search for', term.decode(), 'found' if found else 'empty')
             finally:
                 if process.poll() is None:
@@ -197,7 +198,12 @@ def check_word_search_steps():
     # Each step reuses or rebuilds the filter cache: extending narrows, and a
     # backspace has to bring back what the longer text hid.
     steps = [(b'app', b'app', 40), (b' ', b'app ', 40), (b'1', b'app 1', 13),
-             (b'x', b'app 1x', 0), (b'\x7f', b'app 1', 13), (b'\x7f', b'app ', 40)]
+             (b'x', b'app 1x', 0), (b'\x7f', b'app 1', 13), (b'\x7f', b'app ', 40),
+             # The menu reads bytes under LC_ALL=C; one backspace has to take a
+             # whole character, not its last byte.
+             (b'\x15', None, 43), ('微'.encode(), '微'.encode(), 1), (b'\x7f', None, 43),
+             ('é'.encode(), 'é'.encode(), 1), ('微'.encode(), 'é微'.encode(), 0),
+             (b'\x7f', 'é'.encode(), 1)]
     with tempfile.TemporaryDirectory(prefix="vole-menu-steps-") as home:
         master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, b'\x28\x00\x78\x00\x00\x00\x00\x00')
@@ -220,15 +226,17 @@ def check_word_search_steps():
             for key, shown, count in steps:
                 mark = len(output)
                 os.write(master, key)
-                marker = b'Search: ' + shown + b'_'
+                marker = b'Search: ' + shown + b'_' if shown else b'type to search'
                 deadline = time.monotonic() + 5
                 while marker not in output[mark:]:
                     assert time.monotonic() < deadline, ('missing', marker, output[-800:])
                     if select.select([master], [], [], .02)[0]:
                         output += os.read(master, 65536)
-                # The header counts the matches of the 41 rows; the list follows it.
+                if shown is None:
+                    continue
+                # The header counts the matches of the 43 rows; the list follows it.
                 output = read_until(master, output[output.rindex(marker):], b'selected)', 5)
-                assert b'(%d/41;' % count in output, (shown, output[-200:])
+                assert b'(%d/43;' % count in output, (shown, output[-200:])
             print('PASS: search steps kept the filter cache honest')
         finally:
             if process.poll() is None:

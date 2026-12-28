@@ -21,7 +21,12 @@ LIB_DIR="$(cd "$SCRIPT_DIR/../lib" && pwd)"
 source "$LIB_DIR/core/common.sh"
 
 # Set up global cleanup trap
-trap cleanup_temp_files EXIT INT TERM
+# The signal traps must exit: a handler that returns lets an interrupted
+# prompt read on, and the next Enter still confirms it.
+mole_save_tty
+trap 'mole_restore_tty; cleanup_temp_files' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 {
     IFS= read -r PAM_SUDO_FILE
@@ -65,7 +70,7 @@ is_touchid_configured() {
 supports_touchid() {
     # Check if bioutil exists and has Touch ID capability
     if command -v bioutil &> /dev/null; then
-        bioutil -r 2> /dev/null | grep "Touch ID" > /dev/null && return 0
+        bioutil -r 2> /dev/null | grep -E 'Touch ID|[Bb]iometric' > /dev/null && return 0
     fi
 
     # Fallback: check if running on Apple Silicon or modern Intel Mac
@@ -75,11 +80,16 @@ supports_touchid() {
         return 0
     fi
 
-    # For Intel Macs, check if it's 2018 or later (approximation)
-    local model_year
-    model_year=$(system_profiler SPHardwareDataType 2> /dev/null | grep "Model Identifier" | grep -o "[0-9]\{4\}" | head -1)
-    if [[ -n "$model_year" ]] && [[ "$model_year" -ge 2018 ]]; then
-        return 0
+    # Intel laptops with a Touch ID sensor, by model identifier.
+    local model
+    model=$(system_profiler SPHardwareDataType 2> /dev/null | sed -n 's/.*Model Identifier: *//p' | head -1) || model=""
+    case "$model" in
+        MacBookPro13,[23] | MacBookPro14,[23]) return 0 ;;
+    esac
+    if [[ "$model" =~ ^MacBookPro([0-9]+), ]]; then
+        [[ "${BASH_REMATCH[1]}" -ge 15 ]] && return 0
+    elif [[ "$model" =~ ^MacBookAir([0-9]+), ]]; then
+        [[ "${BASH_REMATCH[1]}" -ge 8 ]] && return 0
     fi
 
     return 1
@@ -107,6 +117,8 @@ enable_touchid() {
         if is_touchid_configured; then
             echo -e "${GREEN}${ICON_SUCCESS} Touch ID is already enabled, no changes needed${NC}"
         else
+            # A real run asks before it continues on such a Mac.
+            supports_touchid || log_warning "This Mac may not support Touch ID"
             echo -e "${GREEN}${ICON_SUCCESS} [DRY RUN] Would enable Touch ID for sudo${NC}"
             echo -e "${GRAY}${ICON_REVIEW} Target files: ${PAM_SUDO_FILE} and/or ${PAM_SUDO_LOCAL_FILE}${NC}"
         fi

@@ -1,0 +1,233 @@
+{
+  "list": {
+    "sections": [
+      {
+        "name": "User essentials",
+        "entries": [
+          {
+            "path": "/Users/me/Library/Caches/BraveSoftware",
+            "note": "40.0MB"
+          },
+          {
+            "path": "/Users/me/Library/Caches/Yarn",
+            "note": "60.0MB"
+          },
+          {
+            "path": "/Users/me/Library/Caches/com.acme.Installed",
+            "note": "10.0MB"
+          },
+          {
+            "path": "/Users/me/Library/Caches/com.bob-build.Bob",
+            "note": "30.0MB"
+          },
+          {
+            "path": "/Users/me/Library/Caches/com.tencent.tenvideo",
+            "note": "20.0MB"
+          },
+          {
+            "path": "/Users/me/.Trash/f.txt",
+            "note": "4KB"
+          }
+        ]
+      },
+      {
+        "name": "Developer tools",
+        "entries": [
+          {
+            "path": "/Users/me/Library/Caches/Yarn/v1",
+            "note": "60.0MB, counted under /Users/me/Library/Caches/Yarn"
+          }
+        ]
+      }
+    ],
+    "truncated": false
+  },
+  "parsed": {
+    "sections": [
+      {
+        "name": "User essentials",
+        "rows": [
+          {
+            "kind": "item",
+            "label": "User app cache",
+            "size": "160.0MB",
+            "bytes": 160000000,
+            "items": 5
+          },
+          {
+            "kind": "action",
+            "label": "Trash",
+            "detail": "would empty, 1 item",
+            "items": 1
+          }
+        ],
+        "bytes": 160000000
+      },
+      {
+        "name": "App caches",
+        "rows": [
+          {
+            "kind": "nothing",
+            "label": "Nothing to clean"
+          }
+        ],
+        "bytes": 0
+      },
+      {
+        "name": "Browsers",
+        "rows": [
+          {
+            "kind": "nothing",
+            "label": "Nothing to clean"
+          }
+        ],
+        "bytes": 0
+      },
+      {
+        "name": "Cloud \u0026 Office",
+        "rows": [
+          {
+            "kind": "nothing",
+            "label": "Nothing to clean"
+          }
+        ],
+        "bytes": 0
+      },
+      {
+        "name": "Developer tools",
+        "rows": [
+          {
+            "kind": "item",
+            "label": "Yarn v1 cache",
+            "size": "60.0MB",
+            "bytes": 60000000
+          },
+          {
+            "kind": "action",
+            "label": "pip cache",
+            "detail": "would clean"
+          },
+          {
+            "kind": "skipped",
+            "label": "Go module cache",
+            "detail": "stopped (cache path unsafe)"
+          },
+          {
+            "kind": "skipped",
+            "label": "Go build cache",
+            "detail": "stopped (cache path unsafe)"
+          }
+        ],
+        "bytes": 60000000
+      },
+      {
+        "name": "Apps \u0026 utilities",
+        "rows": [
+          {
+            "kind": "item",
+            "label": "Tencent Video cache",
+            "size": "20.0MB",
+            "bytes": 20000000
+          },
+          {
+            "kind": "item",
+            "label": "Bob Translation cache",
+            "size": "30.0MB",
+            "bytes": 30000000
+          }
+        ],
+        "bytes": 50000000
+      },
+      {
+        "name": "Virtualization",
+        "rows": [
+          {
+            "kind": "nothing",
+            "label": "Nothing to clean"
+          }
+        ],
+        "bytes": 0
+      },
+      {
+        "name": "Application Support",
+        "rows": [
+          {
+            "kind": "nothing",
+            "label": "Nothing to clean"
+          }
+        ],
+        "bytes": 0
+      },
+      {
+        "name": "App leftovers",
+        "rows": [
+          {
+            "kind": "skipped",
+            "label": "Skipped: Unable to scan installed applications"
+          }
+        ],
+        "bytes": 0
+      },
+      {
+        "name": "Device backups \u0026 firmware",
+        "rows": [
+          {
+            "kind": "nothing",
+            "label": "Nothing to clean"
+          }
+        ],
+        "bytes": 0
+      },
+      {
+        "name": "Time Machine",
+        "rows": [
+          {
+            "kind": "nothing",
+            "label": "Nothing to clean"
+          }
+        ],
+        "bytes": 0
+      },
+      {
+        "name": "Large files",
+        "rows": [
+          {
+            "kind": "nothing",
+            "label": "Nothing to clean"
+          }
+        ],
+        "bytes": 0
+      },
+      {
+        "name": "Project artifacts",
+        "rows": [
+          {
+            "kind": "nothing",
+            "label": "Nothing to clean"
+          }
+        ],
+        "bytes": 0
+      }
+    ],
+    "notes": [
+      "System caches are not in this preview; Terminal asks for your password to include them",
+      "Intel | Free space: 33.60GB",
+      "Whitelist: 29 core patterns active"
+    ],
+    "other": [],
+    "summary": {
+      "heading": "Dry run complete - no changes made",
+      "lines": [
+        "Potential space: 160.0MB · 6 items",
+        "Detailed file list: /Users/me/.config/vole/clean-list.txt"
+      ]
+    },
+    "potential": "160.0MB",
+    "potential_bytes": 160000000,
+    "items": 6,
+    "row_bytes": 270000000,
+    "item_rows": 6,
+    "skipped_rows": 3,
+    "review_rows": 0
+  }
+}

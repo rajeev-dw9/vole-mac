@@ -680,14 +680,16 @@ project_cache_group_root() {
     local cache_path="$2"
     local candidate
 
-    candidate=$(dirname "$cache_path")
+    # No dirname: a process for every parent of thousands of folders used up the
+    # scan budget. The paths are absolute.
+    candidate="${cache_path%/*}"
     while [[ -n "$candidate" && "$candidate" != "/" ]]; do
         if mole_purge_is_project_root "$candidate"; then
             printf '%s\n' "$candidate"
             return 0
         fi
         [[ "$candidate" == "$scan_root" ]] && break
-        candidate=$(dirname "$candidate")
+        candidate="${candidate%/*}"
     done
 
     printf '%s\n' "$scan_root"
@@ -797,10 +799,10 @@ project_cache_build_git_index() {
             "__pycache__") candidates=("$cache_dir") ;;
             ".dart_tool")
                 candidates=("$cache_dir")
-                if [[ -L "$(dirname "$cache_dir")/build" ]]; then
-                    printf 'U%s\n' "$(dirname "$cache_dir")/build" >> "$index_file"
-                elif [[ -d "$(dirname "$cache_dir")/build" ]]; then
-                    candidates+=("$(dirname "$cache_dir")/build")
+                if [[ -L "${cache_dir%/*}/build" ]]; then
+                    printf 'U%s\n' "${cache_dir%/*}/build" >> "$index_file"
+                elif [[ -d "${cache_dir%/*}/build" ]]; then
+                    candidates+=("${cache_dir%/*}/build")
                 fi
                 ;;
         esac

@@ -45,7 +45,10 @@ import (
 // v17: folded directories include their file counts in TotalFiles.
 // v18: other overview rows also keep filtered sizes separate from full browses.
 // v19: full Home scans use directory results instead of size-only overview snapshots.
-const cacheSchemaVersion = 19
+// v20: files count the space they occupy on disk even above their length, more
+// folders are scanned instead of skipped by name, and every file type can be in
+// the large-file list.
+const cacheSchemaVersion = 20
 
 type overviewSizeSnapshot struct {
 	Size          int64     `json:"size"`

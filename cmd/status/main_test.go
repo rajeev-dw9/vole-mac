@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"reflect"
@@ -92,6 +93,13 @@ func TestValidateFlags(t *testing.T) {
 	*procCPUWindow = 5 * time.Minute
 	if err := validateFlags(); err == nil {
 		t.Fatal("expected negative threshold to fail validation")
+	}
+
+	for _, value := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		*procCPUThreshold = value
+		if err := validateFlags(); err == nil {
+			t.Fatalf("expected threshold %v to fail validation", value)
+		}
 	}
 
 	*procCPUThreshold = 100

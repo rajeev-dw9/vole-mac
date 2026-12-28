@@ -10,6 +10,7 @@ source "$ROOT_DIR/lib/core/history.sh"
 
 HISTORY_JSON=false
 HISTORY_LIMIT="$MOLE_HISTORY_DEFAULT_LIMIT"
+HISTORY_NO_PREVIEWS=0
 
 show_history_help() {
     echo "Usage: vole history [OPTIONS]"
@@ -19,6 +20,7 @@ show_history_help() {
     echo "Options:"
     echo "  --json           Output history as JSON"
     echo "  --limit N        Show the most recent N entries, 1-200"
+    echo "  --no-previews    Leave out dry runs, which changed nothing"
     echo "  -h, --help       Show this help message"
 }
 
@@ -39,6 +41,9 @@ main() {
                     exit 1
                 fi
                 ;;
+            "--no-previews")
+                HISTORY_NO_PREVIEWS=1
+                ;;
             "--help" | "-h")
                 show_history_help
                 exit 0
@@ -57,11 +62,11 @@ main() {
         shift
     done
 
-    history_load_operations "$(history_operations_log_file)"
-    history_load_deletions "$(history_deletions_log_file)" "$HISTORY_LIMIT"
+    history_load_operations "$(history_operations_log_file)" "$HISTORY_LIMIT" "$HISTORY_NO_PREVIEWS"
+    history_load_deletions "$(history_deletions_log_file)" "$HISTORY_LIMIT" "$HISTORY_NO_PREVIEWS"
 
     if [[ "$HISTORY_JSON" == "true" ]]; then
-        history_render_json "$HISTORY_LIMIT"
+        history_render_json "$HISTORY_LIMIT" "$HISTORY_NO_PREVIEWS"
     else
         history_render_text "$HISTORY_LIMIT"
     fi

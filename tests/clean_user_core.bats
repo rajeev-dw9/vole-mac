@@ -55,7 +55,7 @@ start_section_spinner() { :; }
 stop_section_spinner() { :; }
 safe_clean() { echo "$2"; }
 note_activity() { :; }
-is_path_whitelisted() { [[ "$1" == "$HOME/.Trash" ]]; }
+is_path_whitelisted() { [[ "$1" == "$HOME/.Trash" || "$1" == "$HOME/.Trash/"* ]]; }
 safe_clean_guarded() {
     local guard="$1"
     shift
@@ -77,8 +77,36 @@ clean_user_essentials
 EOF
 
     [ "$status" -eq 0 ]
-    # Whitelist-protected items no longer show output (UX improvement in V1.22.0)
-    [[ "$output" != *"Trash"* ]]
+    [[ "$output" == *"Trash · kept (protected)"* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *"empt"* ]]
+}
+
+@test "protecting one item in the Trash keeps that item, not the whole Trash" {
+    local test_home="$HOME/trash-one-kept" dry
+    for dry in true false; do
+        rm -rf "$test_home"
+        mkdir -p "$test_home/.Trash/keep/inner"
+        touch "$test_home/.Trash/old.txt" "$test_home/.Trash/keep/inner/f"
+        run env HOME="$test_home" PROJECT_ROOT="$PROJECT_ROOT" DRY_RUN="$dry" /bin/bash --noprofile --norc << 'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/core/common.sh"
+source "$PROJECT_ROOT/lib/clean/user.sh"
+WHITELIST_PATTERNS=("$HOME/.Trash/keep/inner")
+note_activity() { :; }
+clean_trash
+EOF
+        [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+        [[ "$output" == *"Trash · 1 protected item kept"* ]] || { echo "$output"; return 1; }
+        [[ -f "$test_home/.Trash/keep/inner/f" ]] || return 1
+        if [[ "$dry" == "true" ]]; then
+            [[ "$output" == *"Trash · would empty, 1 item"* ]] || { echo "$output"; return 1; }
+            [[ -f "$test_home/.Trash/old.txt" ]] || return 1
+        else
+            [[ "$output" == *"Trash · emptied, 1 item"* ]] || { echo "$output"; return 1; }
+            [[ ! -e "$test_home/.Trash/old.txt" ]] || return 1
+        fi
+    done
+    rm -rf "$test_home"
 }
 
 @test "emptying a large Trash reports its count every 100 items" {
@@ -104,6 +132,44 @@ EOF
     [[ "$output" == *"SPINNER:Emptying trash... 200/250"* ]] || return 1
     [[ "$output" != *"SPINNER:Emptying trash... 250/250"* ]] || return 1
     [[ "$output" == *"Trash · emptied, 250 items"* ]] || return 1
+    rm -rf "$test_home"
+}
+
+@test "clean --keep-trash leaves the Trash alone and says so" {
+    local test_home="$HOME/keep-trash-home"
+    mkdir -p "$test_home/.Trash"
+    touch "$test_home/.Trash/since-the-scan"
+
+    local option
+    for option in "--keep-trash" ""; do
+        run env HOME="$test_home" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_MODE=0 MOLE_TEST_NO_AUTH=1 /bin/bash --noprofile --norc -s -- ${option:+"$option"} << 'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/bin/clean.sh"
+WHITELIST_PATTERNS=()
+WHITELIST_WARNINGS=()
+check_tcc_permissions() { :; }
+start_legacy_analyzer_cache_sweep() { :; }
+refuse_cleanup_without_write_access() { :; }
+adopt_sudo_session() { return 1; }
+clean_user_essentials() { clean_trash; }
+clean_finder_metadata() { :; }
+safe_remove() { echo "REMOVED:$1"; }
+skips=()
+for name in "${CLEAN_SECTION_NAMES[@]}"; do
+    [[ "$name" == "User essentials" ]] || skips+=(--skip-section "$name")
+done
+main "$@" "${skips[@]}" < /dev/null
+EOF
+        [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+        if [[ -n "$option" ]]; then
+            [[ "$output" != *"REMOVED:"* ]] || { echo "$output"; return 1; }
+            [[ "$output" == *"Left out: "*", Trash"* ]] || { echo "$output"; return 1; }
+        else
+            # Without the option the same run empties it.
+            [[ "$output" == *"REMOVED:$test_home/.Trash/since-the-scan"* ]] || { echo "$output"; return 1; }
+            [[ "$output" != *", Trash"* ]] || { echo "$output"; return 1; }
+        fi
+    done
     rm -rf "$test_home"
 }
 
@@ -345,12 +411,25 @@ EOF
     rm -rf "$test_home"
 }
 
-@test "clean_user_essentials leaves the mbx build cache root to its own eviction" {
+@test "rclone's files waiting for upload are protected from every sweep" {
+    run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc <<'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/core/common.sh"
+should_protect_path "$HOME/Library/Caches/rclone" || exit 1
+should_protect_path "$HOME/Library/Caches/rclone/vfs/gdrive/Work/report.docx" || exit 1
+echo PROTECTED
+EOF
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *PROTECTED* ]] || return 1
+}
+
+@test "clean_user_essentials leaves the mbx and rclone cache roots to their owners" {
     # The root holds cargo shims and live target folders; Mole Mac protects
     # it and lets mbx evict to its own budget.
     local test_home="$HOME/mbx-cache-home"
     mkdir -p \
         "$test_home/Library/Caches/mbx/shims/native" "$test_home/Library/Caches/mbx/targets" \
+        "$test_home/Library/Caches/rclone/vfs/gdrive/Work" \
         "$test_home/Library/Caches/ordinary-app/junk"
 
     run env HOME="$test_home" PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc <<'EOF'
@@ -378,6 +457,7 @@ EOF
 
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     [[ "$output" != *"User app cache|$test_home/Library/Caches/mbx"* ]] || return 1
+    [[ "$output" != *"/Library/Caches/rclone"* ]] || return 1
     [[ "$output" == *"User app cache|$test_home/Library/Caches/ordinary-app"* ]] || return 1
     rm -rf "$test_home"
 }

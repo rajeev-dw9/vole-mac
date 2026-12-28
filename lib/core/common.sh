@@ -10,6 +10,13 @@ if [[ -n "${MOLE_COMMON_LOADED:-}" ]]; then
 fi
 readonly MOLE_COMMON_LOADED=1
 
+# The command scripts can run without the `vole` router, so repeat its check:
+# with HOME empty or /, ~/Library/Caches becomes the system's /Library/Caches.
+if [[ "${HOME:-}" != /* || "$HOME" -ef / ]]; then
+    printf '%s\n' 'HOME is not set to a home folder. Set HOME to your own home folder, then retry Vole.' >&2
+    exit 1
+fi
+
 _mole_src="${BASH_SOURCE[0]}"
 _mole_dir="${_mole_src%/*}"
 [[ "$_mole_dir" == "$_mole_src" ]] && _mole_dir="."
@@ -34,6 +41,20 @@ source "$_MOLE_CORE_DIR/pkg_receipts.sh"
 if [[ -f "$_MOLE_CORE_DIR/sudo.sh" ]]; then
     source "$_MOLE_CORE_DIR/sudo.sh"
 fi
+
+# How to start this copy of Vole from a shell: plain `vole` when that command
+# is this copy, otherwise its full path, quoted for pasting. Vole.app does not
+# put `vole` on PATH, so a hint that just says `vole` could not be followed.
+mole_cli_name() {
+    local entry found
+    entry="$(cd "$_MOLE_CORE_DIR/../.." && pwd)/vole"
+    found=$(command -v vole 2> /dev/null || true)
+    if [[ "$found" == /* && "$found" -ef "$entry" ]]; then
+        printf 'vole\n'
+    else
+        printf '%q\n' "$entry"
+    fi
+}
 
 # Normalize a path for comparisons while preserving root.
 mole_normalize_path() {

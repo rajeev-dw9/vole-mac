@@ -31,6 +31,8 @@ eval "$(
 # define it sees no installed cask.
 declare -F brew_cask_token_app_names > /dev/null || brew_cask_token_app_names() { return 1; }
 
+declare -F mole_cli_name > /dev/null || mole_cli_name() { echo vole; }
+
 unset _test_helper_dir
 unset _repo_root
 unset _uninstall_script

@@ -586,26 +586,38 @@ func getFinderStartupDiskFreeBytes() (free, total uint64, err error) {
 	if err != nil {
 		// Cache the failure timestamp so repeated calls within diskCacheTTL
 		// return immediately instead of each waiting the full 5s timeout.
-		finderDiskCachedAt = time.Now()
+		// The zero total makes the caller use its next source; an old value
+		// must not be served as a new one.
+		finderDiskFree, finderDiskTotal, finderDiskCachedAt = 0, 0, time.Now()
 		return 0, 0, err
 	}
 
-	// Output format: "3.2489E+11, 4.9438E+11" or "324892202048, 494384795648"
-	parts := strings.SplitN(strings.TrimSpace(out), ",", 2)
-	if len(parts) != 2 {
-		return 0, 0, fmt.Errorf("unexpected osascript output: %q", out)
+	free, total, err = parseFinderDiskPair(out)
+	if err != nil {
+		// Asking again would get the same text, so this failure is cached too.
+		finderDiskFree, finderDiskTotal, finderDiskCachedAt = 0, 0, time.Now()
+		return 0, 0, err
 	}
 
-	freeF, err1 := strconv.ParseFloat(strings.TrimSpace(parts[0]), 64)
-	totalF, err2 := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
+	finderDiskFree, finderDiskTotal, finderDiskCachedAt = free, total, time.Now()
+	return free, total, nil
+}
+
+// parseFinderDiskPair reads "3.2489E+11, 4.9438E+11" or "324892202048,
+// 494384795648". AppleScript writes numbers with the decimal separator of the
+// user's region and ignores LC_ALL, so in many regions the first form is
+// "3,2489E+11, 4,9438E+11": only a comma with a space separates the two.
+func parseFinderDiskPair(out string) (free, total uint64, err error) {
+	freeText, totalText, found := strings.Cut(strings.TrimSpace(out), ", ")
+	if !found {
+		return 0, 0, fmt.Errorf("unexpected osascript output: %q", out)
+	}
+	freeF, err1 := strconv.ParseFloat(strings.Replace(strings.TrimSpace(freeText), ",", ".", 1), 64)
+	totalF, err2 := strconv.ParseFloat(strings.Replace(strings.TrimSpace(totalText), ",", ".", 1), 64)
 	if err1 != nil || err2 != nil || freeF <= 0 || totalF <= 0 {
 		return 0, 0, fmt.Errorf("failed to parse osascript output: %q", out)
 	}
-
-	finderDiskFree = uint64(freeF)
-	finderDiskTotal = uint64(totalF)
-	finderDiskCachedAt = time.Now()
-	return finderDiskFree, finderDiskTotal, nil
+	return uint64(freeF), uint64(totalF), nil
 }
 
 func extractPlistUint(plist string, keys ...string) (uint64, error) {
@@ -676,8 +688,14 @@ func uint64AbsDiff(a, b uint64) uint64 {
 	return b - a
 }
 
-func (c *Collector) collectDiskIO(now time.Time) DiskIOStatus {
-	counters, err := disk.IOCounters()
+var diskIOCountersFunc = func() (map[string]disk.IOCountersStat, error) { return disk.IOCounters() }
+
+// collectDiskIO reads clock right after the counters. The full collection
+// samples the CPU for 100 ms first, so its own start time would divide those
+// extra bytes by too short an interval and report a rate several times too high.
+func (c *Collector) collectDiskIO(clock func() time.Time) DiskIOStatus {
+	counters, err := diskIOCountersFunc()
+	now := clock()
 	if err != nil || len(counters) == 0 {
 		return DiskIOStatus{}
 	}

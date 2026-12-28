@@ -2,6 +2,13 @@
 # Developer Tools Cleanup Module
 set -euo pipefail
 
+_mole_src="${BASH_SOURCE[0]}"
+_mole_dir="${_mole_src%/*}"
+[[ "$_mole_dir" == "$_mole_src" ]] && _mole_dir="."
+# shellcheck disable=SC1091
+source "$_mole_dir/purge_shared.sh"
+unset _mole_src _mole_dir
+
 # Owner commands follow configured roots, so lexical policy alone cannot
 # protect a cache reached through a directory alias. Resolve the existing
 # prefix even when the owner has not created the final cache directory yet.
@@ -244,19 +251,38 @@ _dev_safe_clean_owner_absent_cache() {
     return "$rc"
 }
 
+# Run an owner command from a folder Vole chose, so no configuration file in the
+# folder vole clean was started from can point it at another root.
+_dev_run_from() {
+    local dir="$1"
+    shift
+    (cd "$dir" && "$@")
+}
+
 clean_uv_cache() {
     local uv_cache_path="$HOME/.cache/uv"
     if command -v uv > /dev/null 2>&1 && run_with_timeout "$MOLE_TIMEOUT_QUICK_DETECT_SEC" uv --version > /dev/null 2>&1; then
         local detected_cache cache_rc=0
-        detected_cache=$(run_with_timeout "$MOLE_TIMEOUT_QUICK_DETECT_SEC" uv cache dir 2> /dev/null) || cache_rc=$?
+        # From /, because uv reads cache-dir from a uv.toml or pyproject.toml in
+        # the current folder and above it: an unpacked project could name
+        # Documents as the cache and the prune would empty it.
+        detected_cache=$(cd / && run_with_timeout "$MOLE_TIMEOUT_QUICK_DETECT_SEC" uv cache dir 2> /dev/null) || cache_rc=$?
         mole_rc_signal "$cache_rc" && return "$cache_rc"
         # The owner may use a configured root. A failed lookup is not permission
         # to check the default path and mutate a different one.
         [[ $cache_rc -eq 0 && "$detected_cache" == /* && "$detected_cache" != *$'\n'* ]] || return 0
         uv_cache_path="$detected_cache"
+        # uv tags every cache it creates. Prune treats all it does not know in
+        # its root as garbage, so an untagged folder is never handed to it.
+        if ! is_path_whitelisted "$uv_cache_path" && ! mole_dir_has_cachedir_tag "$uv_cache_path"; then
+            debug_log "uv cache kept: no uv cache tag in $uv_cache_path"
+            return 0
+        fi
         # A long-running uvx holds the cache lock, and prune would wait for it
         # until the owner timeout.
-        UV_LOCK_TIMEOUT="$MOLE_TIMEOUT_SHORT_QUERY_SEC" clean_tool_cache "uv cache" "$uv_cache_path" run_with_timeout "$MOLE_TIMEOUT_PKG_CLEANUP_SEC" uv cache prune || return $?
+        UV_CACHE_DIR="$uv_cache_path" UV_LOCK_TIMEOUT="$MOLE_TIMEOUT_SHORT_QUERY_SEC" \
+            clean_tool_cache "uv cache" "$uv_cache_path" _dev_run_from / \
+            run_with_timeout "$MOLE_TIMEOUT_PKG_CLEANUP_SEC" uv cache prune || return $?
     else
         # An unresolvable uv is not proof the cache is orphaned: a uv outside
         # Mole's PATH may still hold it, so only a confirmed idle owner clears it.
@@ -340,12 +366,7 @@ clean_github_cli_cache() {
     local expected_parent_id="$_MOLE_PATH_SNAPSHOT_PARENT_ID"
     local expected_target_id="$_MOLE_PATH_SNAPSHOT_TARGET_ID"
 
-    if ! validate_path_for_deletion "$cache_path" > /dev/null 2>&1 ||
-        ! validate_path_for_deletion "$physical_cache_path" > /dev/null 2>&1; then
-        debug_log "Skipping GitHub CLI cache because its path failed deletion policy: $cache_path"
-        return 0
-    fi
-
+    # Before the deletion policy, which refuses a listed path without a word.
     local whitelist_path=""
     if is_path_whitelisted "$cache_path"; then
         whitelist_path="$cache_path"
@@ -354,6 +375,11 @@ clean_github_cli_cache() {
     fi
     if [[ -n "$whitelist_path" ]]; then
         clean_tool_cache "GitHub CLI cache" "$whitelist_path" : || return $?
+        return 0
+    fi
+    if ! validate_path_for_deletion "$cache_path" > /dev/null 2>&1 ||
+        ! validate_path_for_deletion "$physical_cache_path" > /dev/null 2>&1; then
+        debug_log "Skipping GitHub CLI cache because its path failed deletion policy: $cache_path"
         return 0
     fi
     if should_protect_path "$cache_path" 2> /dev/null || should_protect_path "$physical_cache_path" 2> /dev/null; then
@@ -760,12 +786,16 @@ clean_pnpm_stores() {
     local -a seen_stores=()
     local pruned_any=false
     local pnpm_bin store_path store_identity
+    # A project's .npmrc or pnpm-workspace.yaml can name the store too. Not /
+    # here: pnpm writes a probe file in its folder to find the volume to use.
+    local pnpm_project_dir=""
+    pnpm_project_dir=$(_bun_pm_project_dir) || return 0
     for pnpm_bin in "${pnpm_bins[@]}"; do
         start_section_spinner "Checking pnpm store path..."
         # Corepack may download without prompting; query store path directly
         # under offline settings rather than paying an extra Node startup for --version.
         local store_rc=0
-        store_path=$(COREPACK_ENABLE_NETWORK=0 COREPACK_ENABLE_DOWNLOAD_PROMPT=0 run_with_timeout \
+        store_path=$(cd "$pnpm_project_dir" && COREPACK_ENABLE_NETWORK=0 COREPACK_ENABLE_DOWNLOAD_PROMPT=0 run_with_timeout \
             "$MOLE_TIMEOUT_QUICK_DETECT_SEC" "$pnpm_bin" store path 2> /dev/null) || store_rc=$?
         stop_section_spinner
         mole_rc_signal "$store_rc" && return "$store_rc"
@@ -788,7 +818,7 @@ clean_pnpm_stores() {
         seen_stores+=("$store_identity")
         _MOLE_PNPM_STORE_PATHS+=("$store_path")
 
-        COREPACK_ENABLE_NETWORK=0 COREPACK_ENABLE_DOWNLOAD_PROMPT=0 clean_tool_cache "pnpm cache" "$store_path" run_with_timeout "$MOLE_TIMEOUT_PKG_CLEANUP_SEC" env COREPACK_ENABLE_NETWORK=0 COREPACK_ENABLE_DOWNLOAD_PROMPT=0 "$pnpm_bin" store prune || return $?
+        COREPACK_ENABLE_NETWORK=0 COREPACK_ENABLE_DOWNLOAD_PROMPT=0 clean_tool_cache "pnpm cache" "$store_path" _dev_run_from "$pnpm_project_dir" run_with_timeout "$MOLE_TIMEOUT_PKG_CLEANUP_SEC" env COREPACK_ENABLE_NETWORK=0 COREPACK_ENABLE_DOWNLOAD_PROMPT=0 "$pnpm_bin" store prune || return $?
         pruned_any=true
     done
 
@@ -873,12 +903,13 @@ clean_dev_npm() {
     if command -v npm > /dev/null 2>&1; then
         start_section_spinner "Checking npm cache path..."
         local npm_cache_rc=0
-        npm_cache_path=$(run_with_timeout "$MOLE_TIMEOUT_QUICK_DETECT_SEC" npm config get cache 2> /dev/null) || npm_cache_rc=$?
+        # From /, so a project's .npmrc cannot name the root that gets emptied.
+        npm_cache_path=$(cd / && run_with_timeout "$MOLE_TIMEOUT_QUICK_DETECT_SEC" npm config get cache 2> /dev/null) || npm_cache_rc=$?
         stop_section_spinner
         mole_rc_signal "$npm_cache_rc" && return "$npm_cache_rc"
 
         if [[ $npm_cache_rc -eq 0 ]] && npm_cache_path=$(_mole_validate_custom_tool_root "$npm_cache_path"); then
-            clean_tool_cache "npm cache" "$npm_cache_path" run_with_timeout "$MOLE_TIMEOUT_PKG_CLEANUP_SEC" npm cache clean --force || return $?
+            clean_tool_cache "npm cache" "$npm_cache_path" _dev_run_from / run_with_timeout "$MOLE_TIMEOUT_PKG_CLEANUP_SEC" npm cache clean --force || return $?
         else
             # Known default residuals below retain their own safe-clean guards;
             # do not run an owner command against an unresolved or unsafe root.
@@ -1152,15 +1183,39 @@ clean_clang_module_cache() {
         "${candidates[@]}"
 }
 
+# The pip3 to run, in _MOLE_DEV_PIP3. /usr/bin/pip3 is Apple's shim: it exists
+# without the developer tools and then opens their install dialog, so the real
+# binary behind it is run, or none. Returns 1 when there is none, or a signal.
+_MOLE_DEV_PIP3=""
+_dev_resolve_pip3() {
+    local found="" tools_rc=0 tools_dir=""
+    _MOLE_DEV_PIP3=""
+    found=$(command -v pip3) || return 1
+    if [[ "$found" != /usr/bin/pip3 ]]; then
+        _MOLE_DEV_PIP3=pip3
+        return 0
+    fi
+    mole_selected_developer_dir || tools_rc=$?
+    mole_rc_signal "$tools_rc" && return "$tools_rc"
+    [[ $tools_rc -eq 0 ]] || return 1
+    tools_dir="${DEVELOPER_DIR:-$MOLE_GIT_SELECTED_DEVELOPER_DIR}"
+    [[ "$tools_dir" != *.app ]] || tools_dir="$tools_dir/Contents/Developer"
+    [[ "$tools_dir" == /* && -x "$tools_dir/usr/bin/pip3" ]] || return 1
+    _MOLE_DEV_PIP3="$tools_dir/usr/bin/pip3"
+}
+
 # Python/pip ecosystem caches.
 clean_dev_python() {
     # Check pip3 is functional and resolve its cache dir in a single Python launch
-    if command -v pip3 > /dev/null 2>&1; then
+    local pip3_rc=0
+    _dev_resolve_pip3 || pip3_rc=$?
+    mole_rc_signal "$pip3_rc" && return "$pip3_rc"
+    if [[ $pip3_rc -eq 0 ]]; then
         local pip_cache_path pip_cache_rc=0
-        pip_cache_path=$(run_with_timeout "$MOLE_TIMEOUT_QUICK_DETECT_SEC" pip3 cache dir 2> /dev/null) || pip_cache_rc=$?
+        pip_cache_path=$(run_with_timeout "$MOLE_TIMEOUT_QUICK_DETECT_SEC" "$_MOLE_DEV_PIP3" cache dir 2> /dev/null) || pip_cache_rc=$?
         mole_rc_signal "$pip_cache_rc" && return "$pip_cache_rc"
         if [[ $pip_cache_rc -eq 0 && "$pip_cache_path" == /* && "$pip_cache_path" != *$'\n'* ]]; then
-            clean_tool_cache "pip cache" "$pip_cache_path" run_with_timeout "$MOLE_TIMEOUT_PKG_CLEANUP_SEC" pip3 cache purge || return $?
+            clean_tool_cache "pip cache" "$pip_cache_path" run_with_timeout "$MOLE_TIMEOUT_PKG_CLEANUP_SEC" "$_MOLE_DEV_PIP3" cache purge || return $?
         fi
     fi
     safe_clean ~/.pyenv/cache/* "pyenv cache"

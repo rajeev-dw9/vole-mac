@@ -136,7 +136,7 @@ manage_purge_paths() {
 
     echo ""
     echo -e "${GREEN}${ICON_SUCCESS}${NC} Configuration updated"
-    echo -e "${GRAY}Run 'vole purge' to clean with new paths${NC}"
+    echo -e "${GRAY}Run '$(mole_cli_name) purge' to clean with new paths${NC}"
     echo ""
 }
 

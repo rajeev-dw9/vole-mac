@@ -211,6 +211,25 @@ func TestCollectFullSharesSingleDisplaysProfilerRead(t *testing.T) {
 	if len(snapshot.GPU) != 1 || snapshot.GPU[0].Name != "Apple M2" || snapshot.GPU[0].CoreCount != 10 {
 		t.Fatalf("GPU = %+v, want Apple M2 with 10 cores", snapshot.GPU)
 	}
+	if note := snapshot.GPU[0].Note; note != "Metal 3 · Apple" {
+		t.Fatalf("GPU note = %q, want words instead of system_profiler keys", note)
+	}
+}
+
+func TestDisplaysProfilerLabel(t *testing.T) {
+	for value, want := range map[string]string{
+		"sppci_vendor_Apple":   "Apple",
+		"sppci_vendor_amd":     "AMD",
+		"sppci_vendor_Nvidia":  "NVIDIA",
+		"spdisplays_metal4":    "Metal 4",
+		"spdisplays_supported": "",
+		"sppci_vendor_other":   "",
+		"Intel":                "Intel",
+	} {
+		if got := displaysProfilerLabel(value); got != want {
+			t.Errorf("%q = %q, want %q", value, got, want)
+		}
+	}
 }
 
 func TestCollectHardwareStaticUsesNativeSysctlOSVersionWithoutSubprocess(t *testing.T) {

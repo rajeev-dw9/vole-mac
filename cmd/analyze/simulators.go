@@ -200,11 +200,11 @@ func (m *model) refreshSimulatorMetadata() tea.Cmd {
 func (m model) entryDisplayName(entry dirEntry) string {
 	info, found := m.simulators[entry.Path]
 	if !found || !isSimulatorEntry(entry) || info.name == "" {
-		return entry.Name
+		return displaySafe(entry.Name)
 	}
 	name := info.name
 	if info.runtime != "" {
 		name += " · " + info.runtime
 	}
-	return name + " · " + entry.Name[:8]
+	return displaySafe(name + " · " + entry.Name[:8])
 }

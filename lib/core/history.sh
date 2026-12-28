@@ -599,26 +599,75 @@ history_add_operation_counts() {
 # counts for the rest. Every other line passes through unchanged as "L" + line.
 # Canonical means neither bracket holds "]" or a byte above 127, so the Bash
 # parser splits it the same way awk does in every locale.
+#
+# The Bash parser's time grows faster than the number of runs, so with a limit
+# ($1) only the newest runs reach it: everything from the 50th start marker
+# before the limit onward, plus the earlier lines of a run that still writes
+# after that point, so its late rows and end marker find their start. Those are
+# more sessions than are shown, and the older ones sort behind them. With
+# no_previews=1 ($2), lines of dry runs are dropped before the runs are counted.
 history_condense_operations_log() {
-    LC_ALL=C awk '
+    LC_ALL=C awk -v limit="${1:-0}" -v no_previews="${2:-0}" '
         function valid_identity(field, p) {
             p = index(field, " run=")
             if (p == 0) return field != ""
             if (p == 1) return 0
             return substr(field, p + 5) ~ /^[A-Za-z0-9._-]+$/
         }
+        # Command and run id of a marker or operation field, joined as a key.
+        function identity_key(field, p) {
+            p = index(field, " run=")
+            if (p == 0) return field "\037"
+            return substr(field, 1, p - 1) "\037" substr(field, p + 5)
+        }
+        # The command field and the kind (start, end, row) of one log line.
+        function classify(line, p) {
+            line_kind = "row"
+            if (substr(line, 1, 13) == "# ========== ") {
+                line_field = substr(line, 14)
+                if ((p = index(line_field, " session started at ")) > 0) line_kind = "start"
+                else if ((p = index(line_field, " session ended at ")) > 0) line_kind = "end"
+                if (line !~ / ==========$/) p = 0
+                line_field = p > 0 ? substr(line_field, 1, p - 1) : ""
+                return
+            }
+            p = index(line, "] [")
+            line_field = p > 0 ? substr(line, p + 3) : ""
+            line_field = substr(line_field, 1, index(line_field, "]") - 1)
+        }
+        function is_preview(field, p) {
+            p = index(field, " run=")
+            if (p > 0) field = substr(field, 1, p - 1)
+            return field ~ /-dry-run$/
+        }
+        function emit(record, key, kind) {
+            if (limit <= 0) {
+                print record
+                return
+            }
+            out[++out_count] = record
+            out_key[out_count] = key
+            out_kind[out_count] = kind
+            if (kind == "start") starts[++start_count] = out_count
+        }
         function flush() {
-            if (pending) printf "C%d %d %d %d %d %d %d\n", n_removed, n_trashed, n_skipped, n_failed, n_task_failed, n_rebuilt, n_other
+            if (pending) emit(sprintf("C%d %d %d %d %d %d %d", n_removed, n_trashed, n_skipped, n_failed, n_task_failed, n_rebuilt, n_other), last_key, "row")
             pending = 0
             n_removed = n_trashed = n_skipped = n_failed = n_task_failed = n_rebuilt = n_other = 0
         }
         function pass(line) {
             flush()
             run_identity = ""
-            print "L" line
+            classify(line)
+            last_key = valid_identity(line_field) ? identity_key(line_field) : ""
+            emit("L" line, last_key, last_key == "" ? "row" : line_kind)
         }
         {
             line = $0
+            if (no_previews) {
+                classify(line)
+                if (is_preview(line_field)) next
+            }
             if (substr(line, 1, 1) != "[") {
                 if (substr(line, 1, 13) == "# ========== ") pass(line)
                 next
@@ -657,12 +706,37 @@ history_condense_operations_log() {
             else n_other++
             pending = 1
         }
-        END { flush() }
+        END {
+            flush()
+            if (limit <= 0) exit
+            first = 1
+            if (start_count > limit + 50) first = starts[start_count - limit - 49]
+            for (i = first; i <= out_count; i++) if (out_key[i] != "") late[out_key[i]] = 1
+            # A legacy key has no run id and names every run of its command.
+            # One start marker is enough for it, except that a start while the
+            # run before it is still open makes both uncertain: go back to the
+            # last start that followed an end.
+            for (i = 1; i < first; i++) {
+                key = out_key[i]
+                if (!(key in late) || key !~ /\037$/) continue
+                if (out_kind[i] == "start") {
+                    if (!(key in open_run)) since[key] = i
+                    open_run[key] = 1
+                } else if (out_kind[i] == "end") delete open_run[key]
+            }
+            for (i = 1; i <= out_count; i++) {
+                key = out_key[i]
+                if (i < first && (!(key in late) || (key in since && i < since[key]))) continue
+                print out[i]
+            }
+        }
     '
 }
 
+# Load the runs of the operations log. With a limit, older runs than the newest
+# ones may be left out; with no_previews=1, dry runs are left out.
 history_load_operations() {
-    local log_file="$1"
+    local log_file="$1" limit="${2:-0}" no_previews="${3:-0}"
     local line condensed
 
     history_reset_sessions
@@ -679,7 +753,7 @@ history_load_operations() {
         for part in "$log_file.old" "$log_file"; do
             [[ -f "$part" ]] || continue
             awk 1 "$part" || true
-        done | history_condense_operations_log
+        done | history_condense_operations_log "$limit" "$no_previews"
     ) || condensed=""
     while IFS= read -r line; do
         case "$line" in
@@ -718,9 +792,19 @@ history_read_deletion_rows() {
     return 0
 }
 
+# The rows of one deletions log, without the previewed ones when asked, so
+# those cannot use up the limit.
+history_deletion_rows() {
+    if [[ "$2" == 1 ]]; then
+        LC_ALL=C awk -F'\t' '$4 != "dry-run"' "$1"
+    else
+        cat "$1"
+    fi
+}
+
 history_load_deletions() {
     local log_file="$1"
-    local limit="${2:-0}" next part recent source
+    local limit="${2:-0}" no_previews="${3:-0}" next part recent source
 
     # Each file can contribute at most limit rows. Try its suffix first, then
     # restart from scratch if tail fails or a malformed row consumed a slot.
@@ -732,11 +816,15 @@ history_load_deletions() {
             [[ -f "$part" && ! -L "$part" ]] || continue
             mole_file_openable "$part" || continue
             if [[ "$source" == full ]]; then
-                { history_read_deletion_rows full < "$part"; } 2> /dev/null || true
+                { history_read_deletion_rows full < <(history_deletion_rows "$part" "$no_previews"); } 2> /dev/null || true
                 continue
             fi
             # Preserve blank trailing rows through command substitution.
-            recent=$(tail -n "$limit" 2> /dev/null < "$part" && printf .) || continue 2
+            if [[ "$no_previews" == 1 ]]; then
+                recent=$(history_deletion_rows "$part" 1 2> /dev/null | tail -n "$limit" 2> /dev/null && printf .) || continue 2
+            else
+                recent=$(tail -n "$limit" 2> /dev/null < "$part" && printf .) || continue 2
+            fi
             recent=${recent%.}
             [[ -n "$recent" ]] || continue
             history_read_deletion_rows suffix <<< "${recent%$'\n'}" || continue 2
@@ -1048,8 +1136,80 @@ history_render_json_deletions() {
     printf '\n  ]'
 }
 
+# The newest rows of the operations log that changed something or tried to,
+# newest first, fields joined by \037: time, command, run id, action, path,
+# detail. The deletions log names only what mole_delete handled; Clean and
+# Build output remove through safe_remove, which writes here alone. Skipped
+# rows are left out: a clean writes thousands of them, and they would use up
+# the limit ($2). With $3=1, rows of dry runs are left out too.
+history_operation_rows() {
+    local log_file="$1" limit="$2" no_previews="${3:-0}" part
+    for part in "$log_file.old" "$log_file"; do
+        [[ -f "$part" ]] || continue
+        awk 1 "$part" 2> /dev/null || true
+    done | LC_ALL=C awk -v limit="$limit" -v no_previews="$no_previews" '
+        /^\[[^]]+\] \[[^]]+\] (REMOVED|TRASHED|FAILED|TASK_FAILED|REBUILT) ./ {
+            if (index($0, "\037")) next
+            p = index($0, "]")
+            stamp = substr($0, 2, p - 2)
+            rest = substr($0, p + 3)
+            p = index(rest, "]")
+            command = substr(rest, 1, p - 1)
+            rest = substr(rest, p + 2)
+            run = ""
+            p = index(command, " run=")
+            if (p > 0) {
+                run = substr(command, p + 5)
+                command = substr(command, 1, p - 1)
+                if (run !~ /^[A-Za-z0-9._-]+$/) next
+            }
+            if (command == "" || (no_previews == 1 && command ~ /-dry-run$/)) next
+            p = index(rest, " ")
+            action = substr(rest, 1, p - 1)
+            path = substr(rest, p + 1)
+            detail = ""
+            # "path (detail)". No detail is a bare number, but the names
+            # Finder gives to copies end in one: "Report (2)".
+            if (match(path, / \([^()]*\)$/) && substr(path, RSTART) !~ /^ \([0-9]*\)$/) {
+                detail = substr(path, RSTART + 2, RLENGTH - 3)
+                path = substr(path, 1, RSTART - 1)
+            }
+            row[count++ % limit] = stamp "\037" command "\037" run "\037" action "\037" path "\037" detail
+        }
+        END { for (i = count - 1; i >= 0 && i >= count - limit; i--) print row[i % limit] }
+    '
+}
+
+history_render_json_operations() {
+    local limit="$1" no_previews="$2" log_file="$3"
+    local rows timestamp command run_id action path detail
+    rows=$(history_operation_rows "$log_file" "$limit" "$no_previews") || rows=""
+
+    printf '  "operations": [\n'
+    if [[ -n "$rows" ]]; then
+        local emitted=0
+        while IFS=$'\037' read -r timestamp command run_id action path detail; do
+            [[ "$emitted" -eq 0 ]] || printf ',\n'
+            emitted=1
+            printf '    {\n'
+            history_json_string_field "      " "timestamp" "$timestamp"
+            history_json_string_field "      " "command" "$command"
+            history_json_string_field "      " "run_id" "$run_id"
+            history_json_string_field "      " "action" "$action"
+            history_json_string_field "      " "path" "$path"
+            history_json_string_field "      " "detail" "$detail" ""
+            printf '    }'
+        done <<< "$rows"
+    fi
+    printf '\n  ]'
+}
+
+# One run can remove hundreds of things, so the operations list is longer than
+# the list of runs: five rows for each entry of the limit.
+readonly MOLE_HISTORY_OPERATIONS_PER_ENTRY=5
+
 history_render_json() {
-    local limit
+    local limit no_previews="${2:-0}"
     limit=$(history_normalize_limit "${1:-$MOLE_HISTORY_DEFAULT_LIMIT}")
 
     local operations_log deletions_log
@@ -1066,5 +1226,7 @@ history_render_json() {
     history_render_json_sessions "$limit"
     printf ',\n'
     history_render_json_deletions "$limit"
+    printf ',\n'
+    history_render_json_operations "$((limit * MOLE_HISTORY_OPERATIONS_PER_ENTRY))" "$no_previews" "$operations_log"
     printf '\n}\n'
 }

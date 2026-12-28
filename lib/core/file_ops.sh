@@ -56,6 +56,82 @@ _mole_record_removal_timeout_path() {
 }$path"
 }
 
+# What this process has removed and failed to remove so far. A row or a summary
+# is only written when it is finished, so a run that is stopped, or that could
+# not remove something, answers from these. A subshell keeps its own copy.
+_MOLE_REMOVED_ITEMS=0
+_MOLE_REMOVED_KB=0
+_MOLE_FAILED_REMOVALS=0
+_MOLE_FAILED_REMOVAL_PATH=""
+_MOLE_FAILED_REMOVAL_REASON=""
+# Every path counted as failed, one per line: two sections can try the same one.
+_MOLE_FAILED_REMOVAL_LIST=$'\n'
+# The path an rm is working on, for a signal trap that ends the shell while
+# safe_remove waits for it or writes its log line.
+_MOLE_REMOVING_PATH=""
+_MOLE_REMOVING_KB=0
+# The folder a stopped rm left behind, for the line or summary that ends the run.
+_MOLE_PARTLY_REMOVED_PATH=""
+
+_mole_count_removed() {
+    _MOLE_REMOVED_ITEMS=$((_MOLE_REMOVED_ITEMS + 1))
+    [[ "${1:-}" =~ ^[0-9]+$ ]] || return 0
+    _MOLE_REMOVED_KB=$((_MOLE_REMOVED_KB + 10#$1))
+}
+
+# Arguments: path, log detail, size in KB (a number). The path stays named until its line is
+# written, or a signal in between would lose an item that is gone.
+_mole_log_removed() {
+    log_operation "${MOLE_CURRENT_COMMAND:-clean}" "REMOVED" "$1" "$2"
+    # One statement: a trap can run between two.
+    _MOLE_REMOVING_PATH="" _MOLE_REMOVED_ITEMS=$((_MOLE_REMOVED_ITEMS + 1)) _MOLE_REMOVED_KB=$((_MOLE_REMOVED_KB + $3))
+}
+
+_mole_log_failed_removal() {
+    local path="$1" reason="$2"
+    log_operation "${MOLE_CURRENT_COMMAND:-clean}" "FAILED" "$path" "$reason"
+    [[ "$_MOLE_FAILED_REMOVAL_LIST" != *$'\n'"$path"$'\n'* ]] || return 0
+    _MOLE_FAILED_REMOVAL_LIST+="$path"$'\n'
+    _MOLE_FAILED_REMOVALS=$((_MOLE_FAILED_REMOVALS + 1))
+    [[ -z "$_MOLE_FAILED_REMOVAL_PATH" ]] || return 0
+    _MOLE_FAILED_REMOVAL_PATH="$path"
+    _MOLE_FAILED_REMOVAL_REASON="$reason"
+}
+
+# rm deletes as it goes, so one that a signal stopped has already taken files
+# and must not vanish from the log.
+_mole_log_interrupted_removal() {
+    local path="$_MOLE_REMOVING_PATH"
+    _MOLE_REMOVING_PATH=""
+    [[ -n "$path" ]] || return 0
+    if [[ -e "$path" || -L "$path" ]]; then
+        log_operation "${MOLE_CURRENT_COMMAND:-clean}" "FAILED" "$path" "interrupted, may be partly removed"
+        _MOLE_PARTLY_REMOVED_PATH="$path"
+        return 0
+    fi
+    log_operation "${MOLE_CURRENT_COMMAND:-clean}" "REMOVED" "$path" "interrupted"
+    _mole_count_removed "$_MOLE_REMOVING_KB"
+}
+
+mole_partly_removed_text() {
+    printf 'May be partly removed: %s' "$(mole_terminal_safe_text "$(mole_tilde_path "$_MOLE_PARTLY_REMOVED_PATH")")"
+}
+
+# The one line a stopped run prints instead of its summary, from a trap.
+# Args: heading, items, size in KB, what happened to them (default: removed).
+mole_report_stopped_run() {
+    local heading="$1" items="$2" size_kb="$3" verb="${4:-removed}" line=""
+    if [[ $items -gt 0 ]]; then
+        line="$(mole_count_label "$items" item) already $verb"
+        [[ $size_kb -eq 0 ]] || line+=", $(bytes_to_human_kb "$size_kb")"
+    else
+        line="nothing was removed"
+        [[ -z "$_MOLE_PARTLY_REMOVED_PATH" ]] || line="no item was removed completely"
+    fi
+    printf '\n%b\n' "${YELLOW}${ICON_WARNING}${NC} $heading · $line"
+    [[ -z "$_MOLE_PARTLY_REMOVED_PATH" ]] || printf '  %s\n' "$(mole_partly_removed_text)"
+}
+
 # Bound production sudo commands while keeping shell-function mocks observable
 # in tests. Timeout behavior itself must use a PATH stub so it exercises the
 # same external-command branch that users run.
@@ -510,7 +586,6 @@ _mole_load_process_table() {
                 if (base == "du" || base == "find" || base == "mdfind" ||
                     base == "ps" || base == "grep" || base == "stat" ||
                     base == "ls" || base == "rm") continue
-                if (index(tolower(text[pid]), "com.tw93.mole") > 0) continue
                 if (pid in exe) print text[pid] "\037" exe[pid]
                 else print text[pid]
             }
@@ -1454,11 +1529,117 @@ _mole_resolve_symlink_target_path() {
     _MOLE_RESOLVED_SYMLINK_TARGET="$normalized"
 }
 
+# Drop trailing slashes from the path held in the named variable. "link/" names
+# what a symlink points at: -L says no, and rm -rf empties the target. Every
+# deletion sink strips them first, so its checks and its rm see the link itself.
+_mole_strip_trailing_slashes() {
+    local _stripped_path="${!1}"
+    [[ "$_stripped_path" == /*/ ]] || return 0
+    while [[ "$_stripped_path" == /*/ ]]; do
+        _stripped_path="${_stripped_path%/}"
+    done
+    printf -v "$1" '%s' "$_stripped_path"
+}
+
+# Is this absolute path one of the user's own document folders or synced drives
+# (iCloud, and Dropbox, Google Drive and OneDrive in CloudStorage), or inside one?
+# HOME counts as spelled and as resolved, in any letter case.
+_mole_is_personal_folder_path() {
+    local candidate="$1" home folded_home folded_candidate physical_home=""
+    mole_ascii_lowercase folded_candidate "$candidate"
+    physical_home=$(cd -P "${HOME:-/}" 2> /dev/null && pwd -P) || physical_home=""
+    for home in "${HOME:-}" "$physical_home"; do
+        home="${home%/}"
+        [[ -n "$home" ]] || continue
+        mole_ascii_lowercase folded_home "$home"
+        case "$folded_candidate" in
+            "$folded_home"/documents | "$folded_home"/documents/* | \
+                "$folded_home"/desktop | "$folded_home"/desktop/* | \
+                "$folded_home"/downloads | "$folded_home"/downloads/* | \
+                "$folded_home"/pictures | "$folded_home"/pictures/* | \
+                "$folded_home"/movies | "$folded_home"/movies/* | \
+                "$folded_home"/music | "$folded_home"/music/* | \
+                "$folded_home/library/mobile documents" | "$folded_home/library/mobile documents"/* | \
+                "$folded_home"/library/cloudstorage | "$folded_home"/library/cloudstorage/*)
+                return 0
+                ;;
+        esac
+    done
+    return 1
+}
+
+# Ancestor-symlink guard. The deny list and the protection policy match on
+# the LITERAL path string, and validation's own -L test only inspects the
+# leaf. If any ANCESTOR component is a symlink, the string matches nothing
+# dangerous while the actual rm follows the link into the real target:
+# a redirected "~/Library/Caches" would let a cache sweep walk into
+# ~/Documents or a system tree. Canonicalize the parent (physical cd
+# resolves every ancestor link) and re-run the deny predicates on the
+# resolved leaf. Deny-only: a resolved path never grants permission the
+# literal path lacked, so legitimate targets keep their existing verdict.
+# validate_path_for_deletion runs it BEFORE its allowlists, which would
+# otherwise early-return past this gate for /private/* paths. The dry-run
+# recorder asks too, so a preview never lists what the run keeps.
+# Returns 0 when the path must stay. $2 is the normalized policy path, if known.
+#
+# This sits on the hot path (every deletion candidate), so the common case
+# must stay fork-free: walk the ancestors with the [[ -L ]] builtin and only
+# pay for the canonicalizing subshell when one of them really is a symlink.
+# A dirname + `cd -P` on every call cost ~2ms, about +23% on validation.
+_mole_ancestor_link_refuses() {
+    local path="$1" policy_path="${2:-}"
+    [[ -n "$policy_path" ]] || policy_path=$(_mole_normalize_deletion_policy_path "$path")
+    local parent_dir resolved_parent probe
+    local ancestor_is_link=false
+    parent_dir="${policy_path%/*}"
+    [[ -z "$parent_dir" ]] && parent_dir="/"
+    if [[ -d "$parent_dir" ]]; then
+        probe="$parent_dir"
+        while [[ "$probe" == /?* ]]; do
+            if [[ -L "$probe" ]]; then
+                ancestor_is_link=true
+                break
+            fi
+            probe="${probe%/*}"
+        done
+    fi
+    if [[ "$ancestor_is_link" == "true" ]]; then
+        resolved_parent=$(cd -P "$parent_dir" 2> /dev/null && pwd -P) || resolved_parent=""
+        if [[ -n "$resolved_parent" && "$resolved_parent" != "$parent_dir" ]]; then
+            local resolved_path
+            resolved_path=$(_mole_normalize_deletion_policy_path "${resolved_parent}/${policy_path##*/}")
+            if _mole_is_critical_deletion_path "$resolved_path"; then
+                log_error "Path validation failed: resolves into a critical system path: $path -> $resolved_path"
+                return 0
+            fi
+            if should_protect_path "$resolved_path"; then
+                _mole_record_uninstall_refusal "$path" protected
+                if [[ "${MO_DEBUG:-0}" == "1" ]]; then
+                    log_warning "Path validation: resolves into a protected path: $path -> $resolved_path"
+                fi
+                return 0
+            fi
+            # A cache folder linked into ~/Documents holds documents, not
+            # cache. Only these folders and the user's own keep list refuse:
+            # a cache moved to another disk through a link stays cleanable.
+            if { _mole_is_personal_folder_path "$resolved_path" &&
+                ! _mole_is_personal_folder_path "$policy_path"; } ||
+                { declare -F is_path_whitelisted > /dev/null 2>&1 && is_path_whitelisted "$resolved_path"; }; then
+                _mole_record_uninstall_refusal "$path" protected
+                debug_log "Path validation: a link leads into files to keep: $path -> $resolved_path"
+                return 0
+            fi
+        fi
+    fi
+    return 1
+}
+
 # Validate path for deletion (absolute, no traversal, not system dir)
 # A refusal leaves its fixed operations-log reason in _MOLE_VALIDATION_REASON
 # so the sink that asked can record why the path stayed.
 validate_path_for_deletion() {
     local path="$1"
+    _mole_strip_trailing_slashes path
     _MOLE_VALIDATION_REASON="invalid path"
 
     # Check path is not empty
@@ -1524,54 +1705,7 @@ validate_path_for_deletion() {
         fi
     fi
 
-    # Ancestor-symlink guard. The checks above (deny list, protection policy)
-    # match on the LITERAL path string, and the -L test above only inspects the
-    # leaf. If any ANCESTOR component is a symlink, the string matches nothing
-    # dangerous while the actual rm follows the link into the real target:
-    # a redirected "~/Library/Caches" would let a cache sweep walk into
-    # ~/Documents or a system tree. Canonicalize the parent (physical cd
-    # resolves every ancestor link) and re-run the deny predicates on the
-    # resolved leaf. Deny-only: a resolved path never grants permission the
-    # literal path lacked, so legitimate targets keep their existing verdict.
-    # Runs BEFORE the allowlists below, which would otherwise early-return past
-    # this gate for /private/* paths.
-    #
-    # This sits on the hot path (every deletion candidate), so the common case
-    # must stay fork-free: walk the ancestors with the [[ -L ]] builtin and only
-    # pay for the canonicalizing subshell when one of them really is a symlink.
-    # A dirname + `cd -P` on every call cost ~2ms, about +23% on validation.
-    local parent_dir resolved_parent probe
-    local ancestor_is_link=false
-    parent_dir="${policy_path%/*}"
-    [[ -z "$parent_dir" ]] && parent_dir="/"
-    if [[ -d "$parent_dir" ]]; then
-        probe="$parent_dir"
-        while [[ "$probe" == /?* ]]; do
-            if [[ -L "$probe" ]]; then
-                ancestor_is_link=true
-                break
-            fi
-            probe="${probe%/*}"
-        done
-    fi
-    if [[ "$ancestor_is_link" == "true" ]]; then
-        resolved_parent=$(cd -P "$parent_dir" 2> /dev/null && pwd -P) || resolved_parent=""
-        if [[ -n "$resolved_parent" && "$resolved_parent" != "$parent_dir" ]]; then
-            local resolved_path
-            resolved_path=$(_mole_normalize_deletion_policy_path "${resolved_parent}/${policy_path##*/}")
-            if _mole_is_critical_deletion_path "$resolved_path"; then
-                log_error "Path validation failed: resolves into a critical system path: $path -> $resolved_path"
-                return 1
-            fi
-            if should_protect_path "$resolved_path"; then
-                _mole_record_uninstall_refusal "$path" protected
-                if [[ "${MO_DEBUG:-0}" == "1" ]]; then
-                    log_warning "Path validation: resolves into a protected path: $path -> $resolved_path"
-                fi
-                return 1
-            fi
-        fi
-    fi
+    _mole_ancestor_link_refuses "$path" "$policy_path" && return 1
 
     # Allow deletion of coresymbolicationd cache (safe system cache that can be rebuilt)
     case "$policy_path" in
@@ -1823,6 +1957,7 @@ mole_record_user_sink_dry_run_target() {
 
 safe_remove() {
     local path="$1"
+    _mole_strip_trailing_slashes path
     local silent="${2:-false}"
     local precomputed_size_kb="${3:-}"
     local deadline_seconds="${4:-}"
@@ -2164,6 +2299,8 @@ safe_remove() {
         _mole_owned_path_still_valid "$path" \
             "$expected_file_sha256" "$expected_absent_path" \
             "$expected_parent" "$expected_parent_id" "$expected_target_id" || return $?
+        _MOLE_REMOVING_KB="$size_kb"
+        _MOLE_REMOVING_PATH="$path"
         # Use || so set -e does not abort before the failure is classified.
         if [[ "$shell_rm" == true ]]; then
             error_msg=$(rm -rf "$path" 2>&1) || rm_exit=$? # SAFE: safe_remove validated and rebound this exact target above
@@ -2172,6 +2309,7 @@ safe_remove() {
         fi
     fi
 
+    [[ $rm_exit -eq 0 || $rm_exit -ge 128 ]] || _MOLE_REMOVING_PATH=""
     if mole_rc_timeout "$rm_exit"; then
         debug_log "Removal timed out: $path"
         if [[ $section_deadline_spent -eq 1 ]]; then
@@ -2192,13 +2330,13 @@ safe_remove() {
 
     # Preserve interrupt semantics so callers can abort long-running deletions.
     if [[ $rm_exit -ge 128 ]]; then
+        _mole_log_interrupted_removal
         _mole_record_clean_cancellation "$rm_exit"
         return "$rm_exit"
     fi
 
     if [[ $rm_exit -eq 0 ]]; then
-        # Log successful removal
-        log_operation "${MOLE_CURRENT_COMMAND:-clean}" "REMOVED" "$path" "$size_human"
+        _mole_log_removed "$path" "$size_human" "$size_kb"
         return 0
     else
         # Check if it's a permission error
@@ -2207,10 +2345,10 @@ safe_remove() {
             MOLE_PERMISSION_DENIED_COUNT=$((MOLE_PERMISSION_DENIED_COUNT + 1))
             export MOLE_PERMISSION_DENIED_COUNT
             debug_log "Permission denied: $path, may need Full Disk Access"
-            log_operation "${MOLE_CURRENT_COMMAND:-clean}" "FAILED" "$path" "permission denied"
+            _mole_log_failed_removal "$path" "permission denied"
         else
             [[ "$silent" != "true" ]] && log_error "Failed to remove: $path"
-            log_operation "${MOLE_CURRENT_COMMAND:-clean}" "FAILED" "$path" "error"
+            _mole_log_failed_removal "$path" "error"
         fi
         return 1
     fi
@@ -2288,13 +2426,14 @@ safe_remove_symlink() {
 
     if [[ $rm_exit -eq 0 ]]; then
         log_operation "${MOLE_CURRENT_COMMAND:-clean}" "REMOVED" "$path" "symlink"
+        _mole_count_removed
         return 0
     else
         if mole_rc_timeout_or_signal "$rm_exit"; then
             _mole_record_clean_cancellation "$rm_exit"
             return "$rm_exit"
         fi
-        log_operation "${MOLE_CURRENT_COMMAND:-clean}" "FAILED" "$path" "symlink removal failed"
+        _mole_log_failed_removal "$path" "symlink removal failed"
         return 1
     fi
 }
@@ -2361,6 +2500,7 @@ _mole_privileged_path_has_mutable_ancestor() {
 # Safe sudo removal with symlink and parent-component protection
 safe_sudo_remove() {
     local path="$1"
+    _mole_strip_trailing_slashes path
     local precomputed_size_kb="${2:-}"
     local deadline_seconds="${3:-}"
     local expected_parent="${4:-}"
@@ -2590,6 +2730,8 @@ safe_sudo_remove() {
         _mole_owned_path_still_valid "$path" \
             "$expected_file_sha256" "$expected_absent_path" \
             "$expected_parent" "$expected_parent_id" "$expected_target_id" || return $?
+        _MOLE_REMOVING_KB="$size_kb"
+        _MOLE_REMOVING_PATH="$path"
         output=$(_mole_bounded_sudo "$remove_timeout" \
             -n rm -rf "$path" < /dev/null 2>&1) || ret=$? # SAFE: safe_sudo_remove validated the exact immutable-ancestor target above
     else
@@ -2597,8 +2739,9 @@ safe_sudo_remove() {
         section_deadline_spent=1
     fi
 
+    [[ $ret -eq 0 || $ret -ge 128 ]] || _MOLE_REMOVING_PATH=""
     if [[ $ret -eq 0 ]]; then
-        log_operation "${MOLE_CURRENT_COMMAND:-clean}" "REMOVED" "$path" "$size_human"
+        _mole_log_removed "$path" "$size_human" "$size_kb"
         return 0
     fi
 
@@ -2616,13 +2759,14 @@ safe_sudo_remove() {
         return 124
     fi
     if [[ $ret -ge 128 ]]; then
+        _mole_log_interrupted_removal
         _mole_record_clean_cancellation "$ret"
         return "$ret"
     fi
 
     case "$output" in
         *"a password is required"* | *"a terminal is required"* | *"Password:"*)
-            log_operation "${MOLE_CURRENT_COMMAND:-clean}" "FAILED" "$path" "auth required"
+            _mole_log_failed_removal "$path" "auth required"
             return "$MOLE_ERR_AUTH_FAILED"
             ;;
         *"Operation not permitted"*)
@@ -2630,16 +2774,16 @@ safe_sudo_remove() {
             return "$MOLE_ERR_SIP_PROTECTED"
             ;;
         *"Read-only file system"*)
-            log_operation "${MOLE_CURRENT_COMMAND:-clean}" "FAILED" "$path" "readonly filesystem"
+            _mole_log_failed_removal "$path" "readonly filesystem"
             return "$MOLE_ERR_READONLY_FS"
             ;;
         *"Sorry, try again"* | *"incorrect passphrase"* | *"incorrect credentials"*)
-            log_operation "${MOLE_CURRENT_COMMAND:-clean}" "FAILED" "$path" "auth failed"
+            _mole_log_failed_removal "$path" "auth failed"
             return "$MOLE_ERR_AUTH_FAILED"
             ;;
         *)
             log_error "Failed to remove, sudo: $path"
-            log_operation "${MOLE_CURRENT_COMMAND:-clean}" "FAILED" "$path" "sudo error"
+            _mole_log_failed_removal "$path" "sudo error"
             return 1
             ;;
     esac
@@ -2754,6 +2898,7 @@ _mole_report_unverified_delete() {
 # can tell measured-zero from measurement-failure.
 mole_delete() {
     local path="$1"
+    _mole_strip_trailing_slashes path
     local needs_sudo="${2:-false}"
     local expected_identity="${3:-}"
     local expected_file_sha256="${4:-}"
@@ -2761,6 +2906,7 @@ mole_delete() {
     local mode="${MOLE_DELETE_MODE:-permanent}"
 
     [[ -z "$path" ]] && return 1
+    _mole_removal_interrupted && return 130
 
     case "$mode" in
         permanent | trash) ;;
@@ -2951,10 +3097,13 @@ mole_delete() {
             "$expected_parent" "$expected_parent_id" \
             "$expected_target_id" "$expected_file_sha256" \
             "$expected_absent_path" || trash_rc=$?
-        if [[ $trash_rc -eq 0 ]]; then
+        # An interrupted plain move whose source is gone did finish. A sudo move
+        # goes through a staging folder, which says for itself where it stopped.
+        if [[ $trash_rc -eq 0 || ($trash_rc -ge 128 && "$needs_sudo" != "true" && ! -e "$path" && ! -L "$path") ]]; then
             _mole_delete_log "trash" "$size_kb" "ok" "$path"
             log_operation "${MOLE_CURRENT_COMMAND:-uninstall}" "TRASHED" "$path" "${size_kb}KB"
-            return 0
+            _mole_count_removed "$size_kb"
+            return "$trash_rc"
         fi
         if [[ $trash_rc -eq $MOLE_ERR_PRIVACY_DENIED ]]; then
             _mole_record_uninstall_refusal "$path" access-denied
@@ -3022,6 +3171,11 @@ mole_delete() {
             "$expected_parent" "$expected_parent_id" \
             "$expected_target_id" "$expected_file_sha256" \
             "$expected_absent_path" || rc=$?
+    fi
+    # The uninstall trap returns out of the helper that ran, and its status can
+    # read as success while half of the path is still there.
+    if [[ $rc -eq 0 && (-e "$path" || -L "$path") ]] && _mole_removal_interrupted; then
+        rc=130
     fi
 
     local status_label="ok"
@@ -3693,6 +3847,14 @@ _mole_bound_path_matches() {
         "$path" "$expected_parent" "$expected_parent_id" "$expected_target_id"
 }
 
+# True after Ctrl-C or TERM during an uninstall. That trap can only return from
+# the helper which was running when the signal came, and a helper that returns
+# 130 reads as one failed item to a caller that loops, so every loop and sink
+# asks here before it touches the next item.
+_mole_removal_interrupted() {
+    [[ "${_batch_interrupted:-0}" -eq 1 ]]
+}
+
 _mole_move_to_trash_batch() {
     local -a paths=("$@")
     [[ ${#paths[@]} -eq 0 ]] && return 0
@@ -3761,12 +3923,14 @@ _mole_move_to_trash_batch() {
     # recheck the bound parent/inode immediately before every move.
     local failed=0
     for ((index = 0; index < ${#paths[@]}; index++)); do
+        _mole_removal_interrupted && return 130
         p="${paths[$index]}"
         if ! _mole_path_matches_identity \
             "$p" \
             "${expected_parents[$index]}" \
             "${expected_parent_ids[$index]}" \
             "${expected_target_ids[$index]}"; then
+            _mole_removal_interrupted && return 130
             failed=1
             continue
         fi
@@ -3783,6 +3947,10 @@ _mole_move_to_trash_batch() {
         else
             move_rc=$?
             failed=1
+            # The signal can arrive while mv finishes: gone means moved.
+            if [[ $move_rc -ge 128 && ! -e "$p" && ! -L "$p" ]]; then
+                _MOLE_TRASH_BATCH_MOVED_PATHS+=("$p")
+            fi
         fi
         _MOLE_TRASH_MOVE_EXPECTED_PATH=""
         _MOLE_TRASH_MOVE_EXPECTED_PARENT=""
@@ -4700,7 +4868,7 @@ diagnose_removal_failure() {
             if declare -F check_touchid_support > /dev/null 2>&1 && check_touchid_support > /dev/null 2>&1; then
                 suggestion="Check your credentials or restart Terminal"
             else
-                suggestion="Try 'vole touchid' to enable fingerprint auth"
+                suggestion="Try '$(mole_cli_name) touchid' to enable fingerprint auth"
             fi
             ;;
         "$MOLE_ERR_READONLY_FS")
@@ -4723,7 +4891,7 @@ diagnose_removal_failure() {
             if declare -F check_touchid_support > /dev/null 2>&1 && check_touchid_support > /dev/null 2>&1; then
                 suggestion="Try running again or check file ownership"
             else
-                suggestion="Try 'vole touchid' or check with 'ls -l'"
+                suggestion="Try '$(mole_cli_name) touchid' or check with 'ls -l'"
             fi
             ;;
     esac

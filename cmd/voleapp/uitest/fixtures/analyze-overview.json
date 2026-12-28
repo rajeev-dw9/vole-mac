@@ -1,0 +1,83 @@
+{
+  "duration_ms": 1840,
+  "entries": [
+    {
+      "is_dir": true,
+      "name": "Home",
+      "path": "/Users/me",
+      "scan_status": "complete",
+      "size": 148200000000
+    },
+    {
+      "is_dir": true,
+      "name": "User Library",
+      "path": "/Users/me/Library",
+      "scan_status": "complete",
+      "size": 96400000000
+    },
+    {
+      "is_dir": true,
+      "name": "Applications",
+      "path": "/Applications",
+      "scan_status": "complete",
+      "size": 41800000000
+    },
+    {
+      "is_dir": true,
+      "name": "System Library",
+      "path": "/Library",
+      "scan_status": "partial",
+      "size": 18300000000
+    },
+    {
+      "cleanable": true,
+      "insight": true,
+      "is_dir": true,
+      "name": "Xcode DerivedData",
+      "path": "/Users/me/Library/Developer/Xcode/DerivedData",
+      "scan_status": "complete",
+      "size": 8810000000
+    },
+    {
+      "insight": true,
+      "is_dir": true,
+      "name": "Docker Data",
+      "path": "/Users/me/Library/Containers/com.docker.docker",
+      "scan_status": "complete",
+      "size": 7090000000
+    },
+    {
+      "insight": true,
+      "is_dir": true,
+      "name": "Old Downloads (90d+)",
+      "path": "/Users/me/Downloads",
+      "scan_status": "complete",
+      "size": 5200000000
+    },
+    {
+      "cleanable": true,
+      "insight": true,
+      "is_dir": true,
+      "name": "Homebrew Cache",
+      "path": "/Users/me/Library/Caches/Homebrew",
+      "scan_status": "complete",
+      "size": 1900000000
+    },
+    {
+      "insight": true,
+      "is_dir": true,
+      "name": "iOS Backups",
+      "path": "/Users/me/Library/Application Support/MobileSync/Backup",
+      "scan_status": "unavailable",
+      "size": 0
+    }
+  ],
+  "large_files": [],
+  "omitted_count": 0,
+  "omitted_size": 0,
+  "overview": true,
+  "path": "/",
+  "scan_status": "complete",
+  "total_files": 0,
+  "total_size": 304700000000
+}

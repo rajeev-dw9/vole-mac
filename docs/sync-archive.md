@@ -283,7 +283,7 @@ Source: a 2026-11-22 storage review on the maintainer's Mac. `mo clean --dry-run
 
 | Product | Status | Consumer and evidence |
 | --- | --- | --- |
-| Mole CLI (macOS) | Implemented in source (`ed66e0fc`, 2026-11-22), released in V1.75.0 | `lib/clean/user.sh:clean_user_essentials` skips `Caches/mbx` next to `Caches/Google`. Locked by `clean_user_essentials leaves the mbx build cache root to its own eviction` in `tests/clean_user_core.bats`, red on the old code. |
+| Mole CLI (macOS) | Implemented in source (`ed66e0fc`, 2026-11-22), released in V1.75.0 | `lib/clean/user.sh:clean_user_essentials` skips `Caches/mbx` next to `Caches/Google`. Locked by `clean_user_essentials leaves the mbx and rclone cache roots to their owners` in `tests/clean_user_core.bats`, red on the old code. |
 | Mole CLI (Linux) | Not applicable | No `~/Library/Caches` sweep. |
 | Mole CLI (Windows) | Not applicable | macOS path. |
 | Mole Mac | Already implemented | `CacheModels.swift` lists `Library/Caches/mbx` among the protected prefixes. |

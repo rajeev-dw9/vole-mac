@@ -97,3 +97,15 @@ setup() {
 		return 1
 	fi
 }
+
+# The perl backend gives its command the terminal, so Ctrl-C reached only the
+# command: `vole clean` read 130 as a failed step, deleted a cache another way,
+# ran every later section and exited 0.
+@test "Ctrl-C during a timed command that holds the terminal reaches the script" {
+	[[ -x /usr/bin/perl ]] || skip "perl required"
+
+	run env -u MOLE_TEST_MODE python3 "$PROJECT_ROOT/tests/timeout_tty_interrupt_pty.py" "$PROJECT_ROOT"
+
+	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
+	[[ "$output" == *"OK"* ]]
+}

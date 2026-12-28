@@ -82,9 +82,9 @@ setup() {
 @test "completion bash includes current clean, analyze, history, and purge options only" {
 	run "$PROJECT_ROOT/bin/completion.sh" bash
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"--dry-run -n --external --whitelist --debug --help -h"* ]] || return 1
+	[[ "$output" == *"--dry-run -n --external --skip-section --keep-trash --whitelist --debug --help -h"* ]] || return 1
 	[[ "$output" == *"--json --help -h"* ]] || return 1
-	[[ "$output" == *"--json --limit --help -h"* ]] || return 1
+	[[ "$output" == *"--json --limit --no-previews --help -h"* ]] || return 1
 	[[ "$output" == *"--paths --dry-run -n --yes --include-empty --debug --help -h"* ]] || return 1
 	[[ "$output" != *"--select"* ]] || return 1
 	[[ "$output" != *"--categories"* ]] || return 1
@@ -103,7 +103,25 @@ setup() {
 	[[ "$output" == *"#compdef vole"$'\n'* ]] || return 1
 	[[ "$output" == *"_vole()"* ]] || return 1
 	[[ "$output" == *"compdef _vole vole"* ]] || return 1
-	[[ "$output" != *"_mole"* ]]
+	[[ "$output" != *"_mole"* ]] || return 1
+
+	# An unbalanced quote breaks the line in ~/.zshrc for every new terminal.
+	local quotes="${output//[!\']/}"
+	[ $((${#quotes} % 2)) -eq 0 ] || return 1
+	if command -v zsh > /dev/null 2>&1; then
+		zsh -n <<< "$output" || return 1
+	fi
+}
+
+@test "completion zsh survives an apostrophe in a command description" {
+	run /bin/bash --noprofile --norc <<EOF
+eval "\$(sed -n '/^emit_zsh_subcommands()/,/^}/p' "$PROJECT_ROOT/bin/completion.sh")"
+MOLE_COMMANDS=("remove:Remove Vole's settings")
+eval "entries=( \$(emit_zsh_subcommands) )"
+printf '%s\n' "\${#entries[@]}" "\${entries[0]}"
+EOF
+	[ "$status" -eq 0 ] || return 1
+	[ "$output" = $'1\n'"remove:Remove Vole's settings" ]
 }
 
 @test "completion zsh includes command descriptions" {
@@ -161,6 +179,24 @@ setup() {
 	[[ "$output" != *"-l exclude-paths"* ]]
 }
 
+@test "completion offers every analyze option in all three shells" {
+	local option
+	run "$PROJECT_ROOT/bin/completion.sh" bash
+	[[ "$output" == *'"--fresh --row-timeout --limit --json --help -h"'* ]] || { echo "$output"; return 1; }
+
+	run "$PROJECT_ROOT/bin/completion.sh" zsh
+	output="${output#*analyze|analyse)}"
+	output="${output%%;;*}"
+	for option in --json --fresh --row-timeout= --limit=; do
+		[[ "$output" == *"'${option}["*"' \\"* ]] || { echo "$option: $output"; return 1; }
+	done
+
+	run "$PROJECT_ROOT/bin/completion.sh" fish
+	for option in json fresh row-timeout limit; do
+		[[ "$output" == *"__fish_seen_subcommand_from analyze analyse\" -l $option "* ]] || { echo "$option: $output"; return 1; }
+	done
+}
+
 @test "completion auto-install detects zsh" {
 	# shellcheck disable=SC2030,SC2031
 	export SHELL=/bin/zsh
@@ -186,6 +222,24 @@ setup() {
 	run env SHELL=/bin/zsh "$PROJECT_ROOT/bin/completion.sh"
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"updated"* ]]
+}
+
+@test "completion run again leaves the shell config unchanged" {
+	local fake_bin="$BATS_TEST_TMPDIR/vole-bin" run_no
+	mkdir -p "$fake_bin"
+	ln -s "$PROJECT_ROOT/vole" "$fake_bin/vole"
+	printf 'export A=1\n' > "$HOME/.zshrc"
+
+	run /bin/bash -c "printf y | env SHELL=/bin/zsh PATH='$fake_bin:$PATH' '$PROJECT_ROOT/bin/completion.sh'"
+	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
+	cp "$HOME/.zshrc" "$BATS_TEST_TMPDIR/first"
+	[ "$(sed -n 2p "$HOME/.zshrc")" = "" ] || { cat "$HOME/.zshrc"; return 1; }
+	for run_no in 1 2 3; do
+		run env SHELL=/bin/zsh PATH="$fake_bin:$PATH" "$PROJECT_ROOT/bin/completion.sh"
+		[ "$status" -eq 0 ] || { echo "$output"; return 1; }
+	done
+	cmp "$BATS_TEST_TMPDIR/first" "$HOME/.zshrc" || { cat "$HOME/.zshrc"; return 1; }
+	rm -f "$HOME/.zshrc"
 }
 
 @test "completion --dry-run previews changes without writing config" {
@@ -407,4 +461,34 @@ INNER
     [ "$status" -eq 1 ] || { echo "$output"; return 1; }
     [[ "$output" == *"Usage: vole completion"* ]] || return 1
     [[ "$output" != *"_vole_completions"* ]]
+}
+
+@test "completion without a vole command on PATH prints the exact link command" {
+    local shell
+    for shell in /bin/zsh /usr/bin/fish; do
+        run env SHELL="$shell" PATH="/usr/bin:/bin:/usr/sbin:/sbin" "$PROJECT_ROOT/bin/completion.sh" --dry-run
+        [ "$status" -eq 1 ] || { echo "$output"; return 1; }
+        [[ "$output" == *"sudo ln -s $(printf '%q' "$PROJECT_ROOT/vole") /usr/local/bin/vole"* ]] || { echo "$output"; return 1; }
+    done
+}
+
+@test "hints name vole only when that command is this copy" {
+    local bin="$HOME/cli-name-bin"
+    mkdir -p "$bin"
+    # shellcheck disable=SC2016  # the child shell expands it
+    local print_name='source "$1/lib/core/common.sh"; mole_cli_name'
+
+    run env PATH="/usr/bin:/bin:/usr/sbin:/sbin" /bin/bash -c "$print_name" _ "$PROJECT_ROOT"
+    [ "$output" = "$(printf '%q' "$PROJECT_ROOT/vole")" ] || { echo "$output"; return 1; }
+
+    ln -s "$PROJECT_ROOT/vole" "$bin/vole"
+    run env PATH="$bin:/usr/bin:/bin:/usr/sbin:/sbin" /bin/bash -c "$print_name" _ "$PROJECT_ROOT"
+    [ "$output" = vole ] || { echo "$output"; return 1; }
+
+    # Another program of that name is not this copy.
+    rm "$bin/vole"
+    printf '#!/bin/bash\n' > "$bin/vole"
+    chmod +x "$bin/vole"
+    run env PATH="$bin:/usr/bin:/bin:/usr/sbin:/sbin" /bin/bash -c "$print_name" _ "$PROJECT_ROOT"
+    [ "$output" = "$(printf '%q' "$PROJECT_ROOT/vole")" ] || { echo "$output"; return 1; }
 }

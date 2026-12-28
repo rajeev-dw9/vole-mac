@@ -16,11 +16,14 @@ trademarks of the Mole project; the name appears in this repository only to
 credit the original work and to describe where code and rules came from.
 Please do not report Vole problems to the Mole project.
 
-This fork's macOS edition was prepared on Linux, where the program and its
-Bats tests cannot run. See the warning at the top of README.md before use.
+This fork's macOS edition was prepared on Linux, where only part of the
+program and of its Bats tests can run; the rest need macOS. Nothing has been
+run on a real Mac. See the warning at the top of README.md before use.
 
 What this fork changed (forked from upstream commit 7c67ea2b, version 1.77.0)
 ----------------------------------------------------------------------------
+
+Modified by the Vole project, December 2026 (Vole 2.0.0, "Birch").
 
 - Renamed the program to Vole and its command to `vole`: the entry script
   `mole` became `vole`, and the short `mo` alias was removed.
@@ -53,6 +56,19 @@ What this fork changed (forked from upstream commit 7c67ea2b, version 1.77.0)
   commands or folders and runs no package manager.
 - Vole runs from wherever its tree is (the app bundle) and keeps no copy of
   itself in the settings folder; `vole --version` reports "App bundle" there.
+- Added Vole.app in `cmd/voleapp/` (new code): a small local web server that
+  shows the engine's previews and live information as a page in the browser,
+  and hands every action that changes the Mac to the engine in Terminal.
+- Added what that app needs from the engine, none of which widens what a
+  command removes: `clean --skip-section <name>` (leave a section out) and
+  `clean --keep-trash` (do not empty the Trash), `history --no-previews`
+  (leave out dry runs), and `--fresh`, `--limit` and `--row-timeout` for
+  `analyze --json`.
+- Added packaging in `packaging/`: it builds Vole.app for Apple silicon and
+  Intel, its icon, its ad-hoc signature, the read-me and licence notices that
+  go with it, and the source archive. `.github/workflows/macos-app.yml` builds
+  the same on a macOS runner.
+- Corrected faults found while reviewing and testing the engine.
 - Removed upstream-only project files: the trademark policy, funding, code
   owner and issue template files, the contributors image, the Mole logo and
   screenshots, the translated READMEs, `llms.txt`, the published agent skill
@@ -64,7 +80,8 @@ What this fork changed (forked from upstream commit 7c67ea2b, version 1.77.0)
 - Adjusted the tests and repository checks to the new names and paths, dropped
   the tests of the removed features, and added tests that Vole's remove and
   completion leave a Mole install untouched, that `vole update` is not a
-  command, and that runtime code holds no upstream URL.
+  command, and that runtime code holds no upstream URL, and tests of the app
+  (`cmd/voleapp/`) and of the package (`tests/packaging.bats`).
 - Adapted the Check and Validation GitHub Actions workflows to run on this
   fork (branch `vole`), with a job that builds the Go helpers for both
   architectures and drives the engine through its read-only and dry-run

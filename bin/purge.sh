@@ -22,11 +22,29 @@ source "$SCRIPT_DIR/../lib/core/common.sh"
 
 # Restores cursor and clears temp files even when set -e aborts (#915).
 cleanup() {
+    local exit_code=$?
+    mole_restore_tty
     show_cursor 2> /dev/null || true
     cleanup_temp_files
+    close_stopped_purge "$exit_code"
 }
+
+# A purge that ends before its summary still says what it removed, on screen and
+# in the log, and leaves no counters behind for the next run.
+PURGE_RUNNING=false
+close_stopped_purge() {
+    [[ "$PURGE_RUNNING" == "true" ]] || return 0
+    PURGE_RUNNING=false
+    _mole_log_interrupted_removal
+    log_operation_session_end "purge" "$_MOLE_REMOVED_ITEMS" "$_MOLE_REMOVED_KB"
+    rm -f "$HOME/.cache/vole/purge_stats" "$HOME/.cache/vole/purge_count" 2> /dev/null || true
+    [[ "$1" -ge 128 && "${MOLE_DRY_RUN:-0}" != "1" ]] || return 0
+    mole_report_stopped_run "Purge stopped" "$_MOLE_REMOVED_ITEMS" "$_MOLE_REMOVED_KB"
+}
+mole_save_tty
 trap cleanup EXIT
-trap 'trap - EXIT; cleanup; exit 130' INT TERM
+trap 'exit 130' INT
+trap 'exit 143' TERM
 source "$SCRIPT_DIR/../lib/core/log.sh"
 source "$SCRIPT_DIR/../lib/clean/project.sh"
 
@@ -113,6 +131,7 @@ start_purge() {
     # Set current command for operation logging
     export MOLE_CURRENT_COMMAND="purge"
     log_operation_session_start "purge"
+    PURGE_RUNNING=true
 
     # Clear screen for better UX
     if [[ -t 1 ]]; then
@@ -120,7 +139,7 @@ start_purge() {
     fi
 
     # Initialize stats file in user cache directory
-    local stats_dir="${XDG_CACHE_HOME:-$HOME/.cache}/vole"
+    local stats_dir="$HOME/.cache/vole"
     ensure_user_dir "$stats_dir"
     ensure_user_file "$stats_dir/purge_stats"
     ensure_user_file "$stats_dir/purge_count"
@@ -132,7 +151,7 @@ start_purge() {
 
 # Perform the purge
 perform_purge() {
-    local stats_dir="${XDG_CACHE_HOME:-$HOME/.cache}/vole"
+    local stats_dir="$HOME/.cache/vole"
     local monitor_pid=""
 
     # Cleanup function - use flag to prevent duplicate execution
@@ -156,15 +175,17 @@ perform_purge() {
 
     # Ensure Ctrl-C/TERM always stops spinner(s) and exits immediately.
     handle_interrupt() {
+        local interrupt_code="${1:-130}"
         cleanup_monitor
         stop_inline_spinner 2> /dev/null || true
         show_cursor 2> /dev/null || true
         printf '\n' >&2
-        exit 130
+        exit "$interrupt_code"
     }
 
     # Set up trap for cleanup + abort
-    trap handle_interrupt INT TERM
+    trap 'handle_interrupt 130' INT
+    trap 'handle_interrupt 143' TERM
 
     # Show scanning with spinner below the title line
     if [[ -t 1 ]]; then
@@ -241,6 +262,7 @@ perform_purge() {
     # Clean up
     trap - INT TERM
     cleanup_monitor
+    PURGE_RUNNING=false
 
     case "$purge_outcome" in
         no_candidates | cancelled | scan_failed)
@@ -368,6 +390,14 @@ main() {
     done
 
     start_purge
+    # As in clean: an entry the loader dropped or changed must not stay silent.
+    if [[ ${#WHITELIST_WARNINGS[@]} -gt 0 ]]; then
+        local warning
+        for warning in "${WHITELIST_WARNINGS[@]}"; do
+            echo -e "  ${GRAY}${ICON_WARNING}${NC} Whitelist: $warning"
+        done
+        printf '\n'
+    fi
     if [[ "${MOLE_DRY_RUN:-0}" == "1" ]]; then
         echo -e "${YELLOW}${ICON_DRY_RUN} DRY RUN MODE${NC}, No project artifacts will be removed"
         printf '\n'

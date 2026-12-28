@@ -20,7 +20,10 @@ import (
 )
 
 var (
-	jsonMode = flag.Bool("json", false, "output analysis as JSON instead of TUI")
+	jsonMode   = flag.Bool("json", false, "output analysis as JSON instead of TUI")
+	freshScan  = flag.Bool("fresh", false, "with --json, ignore cached sizes and measure again")
+	rowTimeout = flag.Duration("row-timeout", 0, "with --json, time limit for each overview row")
+	entryLimit = flag.Int("limit", 0, "with --json, list only this many of the largest items")
 )
 
 // parsedPaths holds the positional paths parseArgs collected. flag.Args() only
@@ -41,8 +44,13 @@ const usageText = `Usage: vole analyze [OPTIONS] [PATH...]
 Explore disk usage. Without PATH, scans a machine-wide overview.
 
 Options:
-  --json          Output the analysis as JSON (JSONL for multiple paths)
-  -h, --help      Show this help message
+  --json                 Output the analysis as JSON (JSONL for multiple paths)
+  --fresh                With --json: ignore cached sizes and measure again
+  --row-timeout=TIME     With --json: limit for each overview row, such as 2m
+                         (default 30s, at most 5m)
+  --limit=N              With --json: list only the N largest items, and count
+                         the rest in omitted_count and omitted_size
+  -h, --help             Show this help message
 
 Examples:
   vole analyze                     Machine-wide overview
@@ -72,17 +80,41 @@ func parseArgs(args []string, stdout, stderr io.Writer) (int, bool) {
 		_, _ = fmt.Fprintln(stderr, "Use 'vole analyze --help' for usage information")
 		return 1, false
 	}
+	if problem := jsonOnlyFlagProblem(); problem != "" {
+		_, _ = fmt.Fprintln(stderr, problem)
+		_, _ = fmt.Fprintln(stderr, "Use 'vole analyze --help' for usage information")
+		return 1, false
+	}
 	parsedPaths = paths
 	return 0, true
+}
+
+// jsonOnlyFlagProblem refuses flags the full-screen view would ignore; there,
+// R measures again.
+func jsonOnlyFlagProblem() string {
+	switch {
+	case *freshScan && !*jsonMode:
+		return "--fresh is only supported with --json"
+	case *rowTimeout != 0 && !*jsonMode:
+		return "--row-timeout is only supported with --json"
+	case *rowTimeout < 0:
+		return "--row-timeout must be > 0"
+	case *entryLimit != 0 && !*jsonMode:
+		return "--limit is only supported with --json"
+	case *entryLimit < 0:
+		return "--limit must be > 0"
+	}
+	return ""
 }
 
 // parseInterspersed accepts flags on either side of a path, so
 // `mo analyze ~/Downloads --json` means the same as `mo analyze --json
 // ~/Downloads`. The flag package stops at the first positional; this parses,
 // takes that positional, and parses the rest again. A literal -- still ends
-// flags, so a path that starts with '-' is passed after it. Every flag here is
-// boolean, so an argument just before the stop point equal to -- can only be
-// the terminator; a flag that takes a value would need a stricter check.
+// flags, so a path that starts with '-' is passed after it. An argument just
+// before the stop point equal to -- can only be the terminator: every flag here
+// is boolean, a duration or a number, and -- is neither. A flag that takes any
+// text would need a stricter check.
 func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 	var paths []string
 	rest := args
@@ -116,7 +148,7 @@ func main() {
 
 	go pruneAnalyzerCache()
 	if *jsonMode {
-		runJSONMode(targets, isOverview)
+		runJSONMode(targets, isOverview, jsonScan{fresh: *freshScan, rowTimeout: *rowTimeout, limit: *entryLimit})
 	} else {
 		runTUIMode(targets[0], isOverview)
 	}

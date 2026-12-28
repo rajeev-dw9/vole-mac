@@ -151,11 +151,11 @@ func readMacGPUInfoWith(dp *displaysProfilerReader) ([]GPUStatus, error) {
 		if d.VRAM != "" {
 			noteParts = append(noteParts, "VRAM "+d.VRAM)
 		}
-		if d.Metal != "" {
-			noteParts = append(noteParts, d.Metal)
+		if metal := displaysProfilerLabel(d.Metal); metal != "" {
+			noteParts = append(noteParts, metal)
 		}
-		if d.Vendor != "" {
-			noteParts = append(noteParts, d.Vendor)
+		if vendor := displaysProfilerLabel(d.Vendor); vendor != "" {
+			noteParts = append(noteParts, vendor)
 		}
 		note := strings.Join(noteParts, " · ")
 		coreCount, _ := strconv.Atoi(d.Cores)
@@ -175,6 +175,32 @@ func readMacGPUInfoWith(dp *displaysProfilerReader) ([]GPUStatus, error) {
 	}
 
 	return gpus, nil
+}
+
+// displaysProfilerLabel turns a system_profiler value into words. With -json
+// some values stay untranslated keys such as "sppci_vendor_Apple"; one without
+// a known meaning is dropped, because a key tells the reader nothing.
+func displaysProfilerLabel(value string) string {
+	lower := strings.ToLower(strings.TrimSpace(value))
+	switch lower {
+	case "sppci_vendor_apple":
+		return "Apple"
+	case "sppci_vendor_amd":
+		return "AMD"
+	case "sppci_vendor_intel":
+		return "Intel"
+	case "sppci_vendor_nvidia":
+		return "NVIDIA"
+	}
+	if version, found := strings.CutPrefix(lower, "spdisplays_metal"); found {
+		if _, err := strconv.Atoi(version); err == nil {
+			return "Metal " + version
+		}
+	}
+	if strings.HasPrefix(lower, "sppci_") || strings.HasPrefix(lower, "spdisplays_") {
+		return ""
+	}
+	return value
 }
 
 func (c *Collector) getMacGPUUsage(now time.Time) float64 {

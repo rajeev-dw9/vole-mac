@@ -48,6 +48,29 @@ EOT1
     [[ "$output" != *"/bin"* ]]
 }
 
+@test "project artifact hints leave out folders purge keeps for want of a build tool" {
+    local root="$HOME/hints-root"
+    mkdir -p "$root/thesis/build" "$root/firmware/target/stm32" "$root/web/dist" "$root/rust/target"
+    touch "$root/thesis/README.md" "$root/thesis/build/chapter.docx" "$root/web/package.json" \
+        "$root/firmware/Cargo.toml" "$root/firmware/target/stm32/Cargo.toml" \
+        "$root/rust/Cargo.toml" "$root/rust/target/.rustc_info.json"
+    printf '%s\n' "$root" > "$HOME/.config/vole/purge_paths"
+
+    run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc << 'EOT1'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/core/common.sh"
+source "$PROJECT_ROOT/lib/clean/hints.sh"
+run_with_timeout() { shift; "$@"; }
+probe_project_artifact_hints
+printf 'count=%s\n' "$PROJECT_ARTIFACT_HINT_COUNT"
+printf 'examples=%s\n' "${PROJECT_ARTIFACT_HINT_EXAMPLES[*]}"
+EOT1
+
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"count=2"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"web/dist"* && "$output" == *"rust/target"* ]] || { echo "$output"; return 1; }
+}
+
 @test "project artifact hints name a default root with its on-disk letter case" {
     # With no purge_paths the hint walks the default roots, which list ~/Code;
     # an on-disk ~/code must be shown as ~/code, as configured roots already are.
@@ -169,7 +192,7 @@ EOT2B
 
     [ "$status" -eq 0 ]
     [[ "$output" == *", 0B"* ]] || return 1
-    [[ "$output" == *"vole purge --include-empty"* ]] || return 1
+    [[ "$output" == *"$(printf '%q' "$PROJECT_ROOT/vole") purge --include-empty"* ]] || return 1
 }
 
 @test "show_project_artifact_hint_notice stays silent below the size floor" {

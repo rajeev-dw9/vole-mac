@@ -5,9 +5,9 @@ Vole is a cleaner for the Mac, run from the terminal with the `vole` command. It
 Vole is a fork of [Mole CLI (macOS)](https://github.com/tw93/Mole) by tw93 and contributors, licensed under [GPL-3.0](LICENSE). It is an independent project: it is not affiliated with or endorsed by the Mole project. What the fork changed is listed in [NOTICE](NOTICE). Please do not report Vole problems to the Mole project.
 
 > [!WARNING]
-> **This macOS edition was prepared on Linux and has not been run on a Mac by its authors.** The engine pins macOS tools (`/usr/bin/stat -f`, `plutil`, `mdfind`, `osascript`), so neither the program nor its Bats tests can run where the fork was made. Only the Go helpers were cross-compiled and vetted, and the shell code was syntax-checked. Before you trust it with real files, run the included GitHub Actions workflow ([`.github/workflows/test.yml`](.github/workflows/test.yml)), which runs the full Bats and Go suites on macOS runners, or run `./scripts/test.sh` on a Mac. Start every command with `--dry-run`.
+> **This macOS edition was prepared on Linux and has not been run on a Mac by its authors.** The engine pins macOS tools (`/usr/bin/stat -f`, `plutil`, `mdfind`, `osascript`), so only part of it can run on Linux: there, the app was tested against a stand-in engine, and part of the engine's Bats tests pass. The rest need a Mac. Before you trust it with real files, run the included GitHub Actions workflow ([`.github/workflows/test.yml`](.github/workflows/test.yml)), which runs the full Bats and Go suites on macOS runners, or run `./scripts/test.sh` on a Mac. Start every command with `--dry-run`.
 
-Requires macOS 12 or newer.
+Requires macOS 13 or newer.
 
 ## Features
 
@@ -22,6 +22,12 @@ Requires macOS 12 or newer.
 - **History**: Lists what Vole removed, moved to the Trash or skipped, by run
 
 ## Usage
+
+Vole.app does not put the `vole` command on your `PATH`. To use it in Terminal, move Vole.app to Applications and link it once; `vole remove` takes the link away again:
+
+```bash
+sudo mkdir -p /usr/local/bin && sudo ln -s /Applications/Vole.app/Contents/Resources/engine/vole /usr/local/bin/vole
+```
 
 ```bash
 vole                         # main menu
@@ -59,7 +65,7 @@ Vole can remove files, so it validates paths, protects shared and system-owned l
 
 - `clean`, `uninstall`, `purge`, `installer`, `slim` and `remove` can delete files, so review them with `--dry-run` first and add `--debug` when needed
 - Run Vole without `sudo`; it requests administrator access only when needed
-- `vole uninstall`, `vole analyze` and `vole slim` route deletions to the Trash by default after confirmation; `clean`, `purge` and `installer` delete permanently. `vole uninstall --permanent` skips the Trash
+- `vole uninstall`, `vole analyze` and `vole slim` route deletions to the Trash by default after confirmation; `clean`, `purge` and `installer` delete permanently. `vole uninstall --permanent` skips the Trash. An app installed by Homebrew is removed by Homebrew, for good; only its other files go to the Trash
 - Cleanup activity is recorded in `~/Library/Logs/vole/operations.log`; review it with `vole history` or disable it with `MO_NO_OPLOG=1`
 - Protect caches with `vole clean --whitelist`, or maintenance items with `vole optimize --whitelist`
 - If the whitelist file cannot be read, `clean`, `purge` and `optimize` stop instead of running without it
@@ -70,7 +76,7 @@ Vole never updates itself, and nothing in it contacts the Mole project or its re
 
 ## Files
 
-Vole keeps its own files apart from a Mole CLI or Mole.app on the same Mac and never reads or removes theirs:
+Vole keeps its own files in separate folders:
 
 | Path | Holds |
 | --- | --- |
@@ -78,7 +84,9 @@ Vole keeps its own files apart from a Mole CLI or Mole.app on the same Mac and n
 | `~/.cache/vole` | Analyze cache, app inventory caches |
 | `~/Library/Logs/vole` | `operations.log`, `deletions.log`, `vole.log` and the `--debug` session log |
 
-`vole remove` moves `~/.config/vole` and `~/Library/Logs/vole` to the Trash, deletes `~/.cache/vole`, removes Vole's shell completion and a `vole` command-line link that points at the copy you ran, and then asks you to move Vole.app to the Trash yourself. It never touches `~/.config/mole`, `~/.cache/mole` or `~/Library/Logs/mole`.
+`vole remove` moves `~/.config/vole` and `~/Library/Logs/vole` to the Trash, deletes `~/.cache/vole`, removes Vole's shell completion and a `vole` command-line link that points at the copy you ran, and then asks you to move Vole.app to the Trash yourself.
+
+`vole clean` and `vole remove` never touch the folders of a Mole CLI on the same Mac (`~/.config/mole`, `~/.cache/mole`, `~/Library/Logs/mole`). Mole.app is treated like any other app: `vole clean` may remove its cache when it is not running, and `vole uninstall Mole` removes it, with its data if you choose that.
 
 Vole runs from wherever its folder is (for the app, `Vole.app/Contents/Resources/engine/`); it keeps no copy of itself in the settings folder.
 
@@ -94,6 +102,8 @@ make release-arm64 release-amd64    # bin/{analyze,status}-darwin-{arm64,amd64},
 ```
 
 `vole analyze` and `vole status` run `bin/analyze-go` and `bin/status-go`. A package that ships both architectures joins the two `darwin` builds into one universal file under those names.
+
+`./packaging/build-macos-app.sh` makes the files to share, on a Mac or on Linux: `Vole.app` in a zip (and, on a Mac, a disk image), the source archive and `SHA256SUMS`. The bundle gets an ad-hoc signature; there is no developer certificate, so macOS asks before the first launch. On Linux that signature comes from `packaging/adhoc_sign.py`, whose result has not been checked by macOS yet: run `codesign --verify --deep --strict Vole.app` on a Mac before you share such a build.
 
 ## Tests
 

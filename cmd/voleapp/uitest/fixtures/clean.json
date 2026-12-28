@@ -1,0 +1,364 @@
+{
+  "item_rows": 25,
+  "items": 331,
+  "notes": [
+    "System caches are not in this preview; Terminal asks for your password to include them",
+    "Apple Silicon | Free space: 182.40GB",
+    "Whitelist: 14 core patterns active"
+  ],
+  "other": [],
+  "potential": "15.56GB+",
+  "potential_bytes": 15560000000,
+  "review_rows": 5,
+  "row_bytes": 15556700000,
+  "sections": [
+    {
+      "bytes": 2768700000,
+      "name": "User essentials",
+      "rows": [
+        {
+          "bytes": 2310000000,
+          "items": 214,
+          "kind": "item",
+          "label": "User app cache",
+          "size": "2.31GB"
+        },
+        {
+          "bytes": 148200000,
+          "items": 37,
+          "kind": "item",
+          "label": "User app logs",
+          "size": "148.2MB"
+        },
+        {
+          "detail": "would empty, 12 items",
+          "items": 12,
+          "kind": "action",
+          "label": "Trash"
+        },
+        {
+          "bytes": 200000000,
+          "kind": "item",
+          "label": "Safari incomplete downloads",
+          "size": "200.0MB"
+        },
+        {
+          "bytes": 100500000,
+          "kind": "item",
+          "label": "Chrome incomplete downloads",
+          "size": "100.5MB"
+        },
+        {
+          "bytes": 10000000,
+          "kind": "item",
+          "label": "Partial incomplete downloads",
+          "size": "10.0MB"
+        },
+        {
+          "detail": "skipped (sizing unavailable)",
+          "kind": "skipped",
+          "label": "Mail Downloads"
+        }
+      ]
+    },
+    {
+      "bytes": 0,
+      "name": "App caches",
+      "rows": [
+        {
+          "kind": "nothing",
+          "label": "Nothing to clean"
+        }
+      ]
+    },
+    {
+      "bytes": 1303000000,
+      "name": "Browsers",
+      "rows": [
+        {
+          "bytes": 412700000,
+          "kind": "item",
+          "label": "Safari cache",
+          "size": "412.7MB"
+        },
+        {
+          "bytes": 890300000,
+          "items": 6,
+          "kind": "item",
+          "label": "Chrome profile caches",
+          "size": "890.3MB"
+        },
+        {
+          "detail": "skipped (process state unknown)",
+          "kind": "skipped",
+          "label": "Chrome old versions"
+        },
+        {
+          "detail": "skipped (process state unknown)",
+          "kind": "skipped",
+          "label": "Firefox caches"
+        }
+      ]
+    },
+    {
+      "bytes": 18400000,
+      "name": "Cloud & Office",
+      "rows": [
+        {
+          "detail": "skipped (process state unknown)",
+          "kind": "skipped",
+          "label": "Dropbox cache"
+        },
+        {
+          "bytes": 18400000,
+          "kind": "item",
+          "label": "Microsoft Word cache",
+          "size": "18.4MB"
+        }
+      ]
+    },
+    {
+      "bytes": 4100300000,
+      "name": "Developer tools",
+      "rows": [
+        {
+          "bytes": 1840000000,
+          "kind": "item",
+          "label": "npm cache",
+          "size": "1.84GB"
+        },
+        {
+          "detail": "would clean",
+          "kind": "action",
+          "label": "Go build cache"
+        },
+        {
+          "bytes": 411600000,
+          "detail": "would free 411.6MB",
+          "kind": "action",
+          "label": "Homebrew cleanup",
+          "more": [
+            "openjdk 26.0.2.1 · 397.6MB",
+            "~/Library/Caches/Homebrew/bootsnap/d2fe · 14MB"
+          ],
+          "size": "411.6MB"
+        },
+        {
+          "detail": "would prune dangling images",
+          "kind": "action",
+          "label": "Docker build cache and dangling images"
+        },
+        {
+          "bytes": 96200000,
+          "items": 3,
+          "kind": "item",
+          "label": "Flutter build cache · shop",
+          "size": "96.2MB"
+        },
+        {
+          "bytes": 12500000,
+          "detail": "2 skipped",
+          "items": 9,
+          "kind": "item",
+          "label": "Python bytecode cache · ~/www",
+          "size": "12.5MB"
+        },
+        {
+          "bytes": 640000000,
+          "items": 1,
+          "kind": "item",
+          "label": "Xcode DerivedData",
+          "size": "640.0MB"
+        },
+        {
+          "bytes": 1100000000,
+          "detail": "would clean 2, 1.10GB",
+          "items": 2,
+          "kind": "action",
+          "label": "Xcode unavailable simulators",
+          "size": "1.10GB"
+        },
+        {
+          "detail": "would skip (whitelist)",
+          "kind": "skipped",
+          "label": "conda index/tarball/log caches"
+        },
+        {
+          "detail": "skipped (whitelist)",
+          "kind": "skipped",
+          "label": "GitHub CLI cache"
+        },
+        {
+          "detail": "5 formulae · remove with brew autoremove",
+          "kind": "review",
+          "label": "Homebrew unused dependencies"
+        },
+        {
+          "bytes": 1024000,
+          "detail": "manual review (1024KB)",
+          "kind": "review",
+          "label": "Codex runtimes",
+          "size": "1024KB"
+        },
+        {
+          "detail": "skipped (process state unknown)",
+          "kind": "skipped",
+          "label": "Gradle caches"
+        }
+      ]
+    },
+    {
+      "bytes": 614900000,
+      "name": "Apps & utilities",
+      "rows": [
+        {
+          "bytes": 502900000,
+          "items": 4,
+          "kind": "item",
+          "label": "Slack cache",
+          "size": "502.9MB"
+        },
+        {
+          "bytes": 35000000,
+          "detail": "3 protected",
+          "kind": "item",
+          "label": "Notion Service Worker",
+          "size": "35.0MB"
+        },
+        {
+          "bytes": 77000000,
+          "kind": "item",
+          "label": "Notion cache",
+          "size": "77.0MB"
+        },
+        {
+          "detail": "stopped (process state unknown)",
+          "kind": "skipped",
+          "label": "Obsidian web cache"
+        }
+      ]
+    },
+    {
+      "bytes": 0,
+      "name": "Virtualization",
+      "rows": [
+        {
+          "detail": "would prune items older than 30 days (3.20GB)",
+          "kind": "action",
+          "label": "Tart caches"
+        }
+      ]
+    },
+    {
+      "bytes": 118300000,
+      "name": "Application Support",
+      "rows": [
+        {
+          "bytes": 118300000,
+          "kind": "item",
+          "label": "Application Support logs/caches",
+          "size": "118.3MB+"
+        }
+      ]
+    },
+    {
+      "bytes": 233100000,
+      "name": "App leftovers",
+      "rows": [
+        {
+          "bytes": 233100000,
+          "items": 9,
+          "kind": "item",
+          "label": "Data of removed apps",
+          "size": "233.1MB"
+        },
+        {
+          "items": 4,
+          "kind": "item",
+          "label": "Orphaned app container stubs"
+        },
+        {
+          "detail": "LaunchAgent · program missing: /Applications/Old.app · review before removing",
+          "kind": "warning",
+          "label": "Stale login item"
+        }
+      ]
+    },
+    {
+      "bytes": 0,
+      "name": "Apple Silicon updates",
+      "rows": [
+        {
+          "kind": "nothing",
+          "label": "Nothing to clean"
+        }
+      ]
+    },
+    {
+      "bytes": 6400000000,
+      "name": "Device backups & firmware",
+      "rows": [
+        {
+          "bytes": 6400000000,
+          "items": 1,
+          "kind": "item",
+          "label": "Cached device firmware",
+          "size": "6.40GB"
+        }
+      ]
+    },
+    {
+      "bytes": 0,
+      "name": "Time Machine",
+      "rows": [
+        {
+          "detail": "skipped (backup in progress)",
+          "kind": "skipped",
+          "label": "Time Machine cleanup"
+        }
+      ]
+    },
+    {
+      "bytes": 0,
+      "name": "Large files",
+      "rows": [
+        {
+          "bytes": 4000000000,
+          "detail": "4.00GB",
+          "kind": "review",
+          "label": "OrbStack container data",
+          "size": "4.00GB"
+        },
+        {
+          "bytes": 12600000000,
+          "detail": "12.60GB",
+          "kind": "review",
+          "label": "Xcode Archives",
+          "size": "12.60GB"
+        }
+      ]
+    },
+    {
+      "bytes": 0,
+      "name": "Project artifacts",
+      "rows": [
+        {
+          "bytes": 6400000000,
+          "detail": "14 dirs, 6.40GB · see Build output",
+          "kind": "review",
+          "label": "Build artifacts",
+          "size": "6.40GB"
+        }
+      ]
+    }
+  ],
+  "skipped_rows": 9,
+  "summary": {
+    "heading": "Dry run complete - no changes made",
+    "lines": [
+      "Potential space: 15.56GB+ · 331 items",
+      "Detailed file list: /Users/me/.config/vole/clean-list.txt",
+      "Skipped in this preview · Chrome, Firefox, Dropbox"
+    ]
+  }
+}

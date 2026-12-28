@@ -85,7 +85,8 @@ _mole_ensure_private_file() {
 # absent after rotation prevents a concurrent startup from recreating a 0-byte
 # file that another rotating process would move over the .old archive.
 # The diagnostic log is best-effort. Audit writes report their own failures.
-ensure_user_file "$LOG_FILE" 2> /dev/null
+# It names project folders, so it is as private as the audit logs.
+_mole_ensure_private_file "$LOG_FILE" 2> /dev/null
 
 # ============================================================================
 # Log Rotation
@@ -98,11 +99,7 @@ _mole_prepare_log_append() {
     if [[ -f "$1" && -w "$1" && ${EUID:-0} -ne 0 ]]; then
         return 0
     fi
-    if [[ "$1" == "$OPERATIONS_LOG_FILE" ]]; then
-        _mole_ensure_private_file "$1"
-    else
-        ensure_user_file "$1"
-    fi
+    _mole_ensure_private_file "$1"
 }
 
 # Surface audit-log write failures once per session. operations.log and
@@ -215,9 +212,12 @@ rotate_log_once() {
         size=$(get_file_size "$LOG_FILE")
         if [[ "$size" -gt "$max_size" ]]; then
             mv "$LOG_FILE" "${LOG_FILE}.old" 2> /dev/null || true
-            ensure_user_file "$LOG_FILE"
+            _mole_ensure_private_file "$LOG_FILE"
         fi
     fi
+    # Every session, not only on rotation: an earlier version left the archive
+    # readable by others, and it names the same project folders.
+    _mole_restrict_audit_log_permissions "${LOG_FILE}.old"
 
     # Rotate operations log (5MB limit)
     if [[ "${MO_NO_OPLOG:-}" != "1" ]]; then
@@ -597,7 +597,7 @@ log_system_info() {
     export MOLE_SYS_INFO_LOGGED=1
 
     # Reset debug log file for this new session
-    ensure_user_file "$DEBUG_LOG_FILE"
+    _mole_ensure_private_file "$DEBUG_LOG_FILE"
     if ! : > "$DEBUG_LOG_FILE" 2> /dev/null; then
         echo -e "${YELLOW}${ICON_WARNING}${NC} Debug log not writable: $DEBUG_LOG_FILE" >&2
     fi

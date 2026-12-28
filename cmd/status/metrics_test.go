@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestNewRingBuffer(t *testing.T) {
@@ -177,5 +179,26 @@ func TestRingBuffer_NegativeAndZeroValues(t *testing.T) {
 
 	if !slices.Equal(got, want) {
 		t.Errorf("Slice() with negative/zero values = %v, want %v", got, want)
+	}
+}
+
+func TestRunCmdDoesNotWaitForAChildThatKeepsStdoutOpen(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := runCmd(ctx, "sh", "-c", "sleep 8 & wait"); err == nil {
+		t.Error("a timed-out command reported success")
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("returned after %s; the timeout did not bound the wait", took)
+	}
+
+	start = time.Now()
+	out, err := runCmd(context.Background(), "sh", "-c", "echo done; sleep 8 &")
+	if err != nil || out != "done\n" {
+		t.Errorf("finished command = %q, %v", out, err)
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("waited %s for a background child", took)
 	}
 }

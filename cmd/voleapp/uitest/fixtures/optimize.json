@@ -1,0 +1,245 @@
+{
+  "notes": [
+    "Gatekeeper status: assessments enabled"
+  ],
+  "other": [],
+  "outcomes": {
+    "attention": 2,
+    "skipped": 4,
+    "unavailable": 2,
+    "unchanged": 7
+  },
+  "summary": {
+    "heading": "Dry Run Complete, No Changes Made",
+    "lines": [
+      "Would apply 4 optimizations",
+      "7 unchanged | 4 skipped | 2 unavailable | 2 need attention",
+      "Run without --dry-run to apply these changes"
+    ]
+  },
+  "system": "18/32 GB RAM | 616/926 GB Disk | Uptime 6d",
+  "tasks": [
+    {
+      "name": "Finder Cache Refresh",
+      "outcome": "applied",
+      "rows": [
+        {
+          "kind": "planned",
+          "label": "QuickLook thumbnails refreshed"
+        },
+        {
+          "kind": "planned",
+          "label": "Icon services cache rebuilt"
+        }
+      ],
+      "state": "planned"
+    },
+    {
+      "name": "App State Cleanup",
+      "outcome": "applied",
+      "rows": [
+        {
+          "kind": "planned",
+          "label": "App saved states optimized"
+        }
+      ],
+      "state": "planned"
+    },
+    {
+      "name": "Broken Config Repair",
+      "outcome": "unchanged",
+      "rows": [
+        {
+          "kind": "planned",
+          "label": "All preference files valid"
+        }
+      ],
+      "state": "ok"
+    },
+    {
+      "name": "Network Cache Refresh",
+      "outcome": "skipped",
+      "rows": [
+        {
+          "kind": "planned",
+          "label": "DNS cache refresh skipped, active VPN detected"
+        }
+      ],
+      "state": "ok"
+    },
+    {
+      "name": "Database Optimization",
+      "outcome": "skipped",
+      "rows": [
+        {
+          "kind": "warning",
+          "label": "Close these apps before database optimization: Mail"
+        }
+      ],
+      "state": "ok"
+    },
+    {
+      "name": "Prevent Finder .DS_Store",
+      "outcome": "unchanged",
+      "rows": [
+        {
+          "kind": "planned",
+          "label": ".DS_Store prevention already enabled on network & USB volumes"
+        }
+      ],
+      "state": "ok"
+    },
+    {
+      "name": "Legacy Overrides",
+      "outcome": "unchanged",
+      "rows": [
+        {
+          "kind": "planned",
+          "label": "No legacy App Nap or disk-image overrides found"
+        }
+      ],
+      "state": "ok"
+    },
+    {
+      "name": "Network Stack Refresh",
+      "outcome": "skipped",
+      "rows": [
+        {
+          "kind": "planned",
+          "label": "Network stack refresh skipped, active VPN detected"
+        }
+      ],
+      "state": "ok"
+    },
+    {
+      "name": "Permission Repair",
+      "outcome": "unchanged",
+      "rows": [
+        {
+          "kind": "planned",
+          "label": "User directory permissions already optimal"
+        }
+      ],
+      "state": "ok"
+    },
+    {
+      "name": "Spotlight Optimization",
+      "outcome": "unchanged",
+      "rows": [
+        {
+          "kind": "planned",
+          "label": "Spotlight index already optimal"
+        }
+      ],
+      "state": "ok"
+    },
+    {
+      "name": "Spotlight Orphan Rules",
+      "outcome": "applied",
+      "rows": [
+        {
+          "kind": "planned",
+          "label": "Would remove 2 orphan Spotlight rule(s)"
+        }
+      ],
+      "state": "planned"
+    },
+    {
+      "name": "Periodic Maintenance",
+      "outcome": "unavailable",
+      "rows": [
+        {
+          "kind": "planned",
+          "label": "Periodic maintenance skipped (not available on this macOS version)"
+        }
+      ],
+      "state": "ok"
+    },
+    {
+      "name": "Shared File Lists",
+      "outcome": "unchanged",
+      "rows": [
+        {
+          "kind": "planned",
+          "label": "Shared file lists all healthy"
+        }
+      ],
+      "state": "ok"
+    },
+    {
+      "name": "Disk Health",
+      "outcome": "skipped",
+      "rows": [
+        {
+          "kind": "planned",
+          "label": "Disk verify skipped"
+        }
+      ],
+      "state": "ok"
+    },
+    {
+      "name": "Login Items",
+      "outcome": "attention",
+      "rows": [
+        {
+          "kind": "warning",
+          "label": "Broken login item: Confirmed Missing (app not found)"
+        },
+        {
+          "kind": "warning",
+          "label": "1 broken login item(s) · remove via System Settings > General > Login Items"
+        }
+      ],
+      "state": "attention"
+    },
+    {
+      "name": "Quarantine Database Cleanup",
+      "outcome": "applied",
+      "rows": [
+        {
+          "kind": "planned",
+          "label": "Quarantine history cleared (214 entries)"
+        }
+      ],
+      "state": "planned"
+    },
+    {
+      "name": "Launch Agents Cleanup",
+      "outcome": "attention",
+      "rows": [
+        {
+          "kind": "warning",
+          "label": "Launch Agent com.test.broken: program missing at /nonexistent/binary"
+        },
+        {
+          "kind": "warning",
+          "label": "1 Launch Agent(s) point at a missing program · left in ~/Library/LaunchAgents"
+        }
+      ],
+      "state": "attention"
+    },
+    {
+      "name": "Notifications",
+      "outcome": "unavailable",
+      "rows": [
+        {
+          "kind": "note",
+          "label": "Notification Center database unavailable (no supported path)"
+        }
+      ],
+      "state": "ok"
+    },
+    {
+      "name": "Usage Data",
+      "outcome": "unchanged",
+      "rows": [
+        {
+          "kind": "planned",
+          "label": "Knowledge database not found"
+        }
+      ],
+      "state": "ok"
+    }
+  ],
+  "would_apply": 4
+}

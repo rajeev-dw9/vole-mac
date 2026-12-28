@@ -4893,3 +4893,82 @@ _mole_user_cache_owner_process_state "com.example.MissingApp" || rc=$?
 BASH
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
 }
+
+@test "a trailing slash never makes a deletion sink follow a symlink" {
+    local sink
+    for sink in "safe_remove" "safe_remove_silent" "safe_sudo_remove" "mole_delete" "validate_system"; do
+        rm -rf "$TEST_DIR"
+        mkdir -p "$TEST_DIR/docs" "$TEST_DIR/caches"
+        : > "$TEST_DIR/docs/novel.txt"
+        ln -s "$TEST_DIR/docs" "$TEST_DIR/caches/link"
+        ln -s /System "$TEST_DIR/caches/system"
+        run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" SINK="$sink" LINK="$TEST_DIR/caches/link//" SYSTEM_LINK="$TEST_DIR/caches/system/" \
+            MOLE_DELETE_LOG="$TEST_DIR/deletions.log" /bin/bash --noprofile --norc <<'EOF'
+source "$PROJECT_ROOT/lib/core/common.sh"
+set +e
+sudo() { shift; "$@"; }
+case "$SINK" in
+    safe_remove) safe_remove "$LINK" ;;
+    safe_remove_silent) safe_remove "$LINK" true 0 ;;
+    safe_sudo_remove) safe_sudo_remove "$LINK" ;;
+    mole_delete) mole_delete "$LINK" ;;
+    validate_system) validate_path_for_deletion "$SYSTEM_LINK" && echo ALLOWED ;;
+esac
+true
+EOF
+        [ -f "$TEST_DIR/docs/novel.txt" ] || { echo "$sink followed the link: $output"; return 1; }
+        [[ "$output" != *"ALLOWED"* ]] || { echo "$output"; return 1; }
+        case "$sink" in
+            safe_remove* | mole_delete) [ ! -L "$TEST_DIR/caches/link" ] || { echo "$sink kept the link: $output"; return 1; } ;;
+        esac
+    done
+}
+
+@test "validate_path_for_deletion refuses a cache folder linked into personal files" {
+    local home="$TEST_DIR/home"
+    mkdir -p "$home/Documents/b2" "$home/Library/Caches/app" "$TEST_DIR/disk/cache" "$TEST_DIR/disk/keep" "$home/.config/vole"
+    : > "$home/Documents/b2/novel.txt"
+    : > "$home/Documents/b2/build.log"
+    ln -s "$home/Documents/b2" "$home/Library/Caches/app/docs"
+    mkdir -p "$home/Library/CloudStorage/Drive-x/shared"
+    : > "$home/Library/CloudStorage/Drive-x/shared/report.txt"
+    ln -s "$home/Library/CloudStorage/Drive-x/shared" "$home/Library/Caches/app/cloud"
+    ln -s "$TEST_DIR/disk/cache" "$home/Library/Caches/app/moved"
+    ln -s "$TEST_DIR/disk/keep" "$home/Library/Caches/app/kept"
+    printf '%s\n' '# vole_whitelist_format=2' "$TEST_DIR/disk/keep" > "$home/.config/vole/whitelist"
+    run env HOME="$home" PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc <<'EOF'
+source "$PROJECT_ROOT/lib/core/common.sh"
+set +e
+load_mole_whitelist "$HOME"
+for path in Library/Caches/app/docs/novel.txt Library/Caches/app/cloud/report.txt Library/Caches/app/moved/x Library/Caches/app/kept/x Documents/b2/build.log; do
+    validate_path_for_deletion "$HOME/$path" && echo "ALLOWED $path" || echo "REFUSED $path $_MOLE_VALIDATION_REASON"
+done
+EOF
+    [[ "$output" == *"REFUSED Library/Caches/app/docs/novel.txt protected"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"REFUSED Library/Caches/app/cloud/report.txt protected"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"REFUSED Library/Caches/app/kept/x protected"* ]] || { echo "$output"; return 1; }
+    # A cache moved to another disk, and a file the user named directly.
+    [[ "$output" == *"ALLOWED Library/Caches/app/moved/x"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"ALLOWED Documents/b2/build.log"* ]] || { echo "$output"; return 1; }
+}
+
+# The table's self filter once dropped every process naming upstream's bundle
+# id, which here is another vendor's app.
+@test "cache owner probe sees a running Mole.app like any other app" {
+    run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc <<'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/core/file_ops.sh"
+ps() {
+    [[ "$*" == *"pid=,comm="* ]] && return 0
+    cat <<TABLE
+  PID  PPID COMM             ARGS
+  701     1 Helper /Library/PrivilegedHelperTools/com.tw93.MoleApp --serve
+TABLE
+}
+state=0
+_mole_user_cache_owner_process_state "com.tw93.MoleApp" || state=$?
+printf 'STATE=%s\n' "$state"
+EOF
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"STATE=0"* ]] || { echo "$output"; return 1; }
+}

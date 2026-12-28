@@ -20,7 +20,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/lib/core/common.sh"
 
 # Clean temp files on exit.
-trap cleanup_temp_files EXIT INT TERM
+mole_save_tty
+trap 'mole_restore_tty; cleanup_temp_files' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 source "$SCRIPT_DIR/lib/core/sudo.sh"
 source "$SCRIPT_DIR/lib/optimize/diagnostics.sh"
 source "$SCRIPT_DIR/lib/optimize/maintenance.sh"
@@ -105,7 +108,7 @@ show_optimization_summary() {
         elif [[ "$db_count" =~ ^[0-9]+$ ]] && [[ "$db_count" -gt 0 ]]; then
             key_stat="${db_count} databases optimized"
         elif [[ "$config_count" =~ ^[0-9]+$ ]] && [[ "$config_count" -gt 0 ]]; then
-            key_stat="${config_count} configs repaired"
+            key_stat="${config_count} broken configs removed"
         fi
 
         if [[ -n "$key_stat" ]]; then
@@ -168,6 +171,7 @@ announce_action() {
 cleanup_all() {
     local exit_status="${1:-0}"
     stop_inline_spinner 2> /dev/null || true
+    mole_restore_tty
     stop_sudo_session
     cleanup_temp_files
     # Log session end
@@ -282,7 +286,7 @@ main() {
         stop_inline_spinner
     fi
 
-    load_whitelist "optimize" || exit 1
+    load_optimize_whitelists || exit 1
     if [[ ${#CURRENT_WHITELIST_PATTERNS[@]} -gt 0 ]]; then
         local count=${#CURRENT_WHITELIST_PATTERNS[@]}
         if [[ $count -le 3 ]]; then

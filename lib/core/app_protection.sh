@@ -782,6 +782,7 @@ should_protect_path() {
         # Docker's Secrets Engine listens on a socket here (engine.sock under
         # Docker Desktop, daemon.sock standalone); its clients find it by
         # that path, so sweeping the folder removes it while the engine runs.
+        # rclone's vfs/ holds files written to a mount and not uploaded yet.
         */library/caches/ms-playwright* | \
             */library/caches/camoufox | */library/caches/camoufox/* | \
             */library/caches/cypress | */library/caches/cypress/* | \
@@ -790,6 +791,7 @@ should_protect_path() {
             */library/caches/cua-driver | */library/caches/cua-driver/* | \
             */library/caches/org.zellij-contributors.zellij | */library/caches/org.zellij-contributors.zellij/* | \
             */library/caches/docker-secrets-engine | */library/caches/docker-secrets-engine/* | \
+            */library/caches/rclone | */library/caches/rclone/* | \
             */library/caches/app.cotypist.cotypist | */library/caches/app.cotypist.cotypist/* | \
             */library/caches/com.displaylink.displaylinkuseragent | */library/caches/com.displaylink.displaylinkuseragent/* | \
             */library/caches/com.lasersoft-imaging.silverfast9 | */library/caches/com.lasersoft-imaging.silverfast9/* | \
@@ -1059,7 +1061,101 @@ _mole_glob_path_matches() {
     done
 }
 
+# Store in the variable named by $1 the decomposed Unicode form of $2. APFS
+# treats "Café" typed as one character and as two as the same name, and either
+# form can be on disk. Returns 1 for plain ASCII, which has one form only and
+# so never forks, and when iconv cannot convert.
+_mole_decomposed_name() {
+    [[ "$2" == *[![:ascii:]]* ]] || return 1
+    local _decomposed_text
+    _decomposed_text=$(printf '%s' "$2" | "${ICONV_BSD:-/usr/bin/iconv}" -f UTF-8 -t UTF-8-MAC 2> /dev/null) || return 1
+    [[ -n "$_decomposed_text" ]] || return 1
+    printf -v "$1" '%s' "$_decomposed_text"
+}
+
+# Store in the variable named by $1 the whitelist entry $2 with the folders
+# before its first wildcard resolved. Purge scans physical paths, so an entry
+# ~/dev/app must also keep /Volumes/SSD/dev/app when ~/dev links there. Only
+# an entry that passes through a link forks. Returns 1 when nothing changes.
+_mole_physical_whitelist_entry() {
+    local _entry="$2" _prefix="$2" _probe _physical _rest _meta _linked=1
+    [[ "$_entry" == /* ]] || return 1
+    if [[ "$_entry" == *[*?\\[]* ]]; then
+        _prefix="${_entry%%[*?\\[]*}"
+        _prefix="${_prefix%/*}"
+    fi
+    while [[ -n "$_prefix" && ! -d "$_prefix" ]]; do
+        _prefix="${_prefix%/*}"
+    done
+    while [[ "$_prefix" == */ ]]; do
+        _prefix="${_prefix%/}"
+    done
+    _probe="$_prefix"
+    while [[ -n "$_probe" ]]; do
+        if [[ -L "$_probe" ]]; then
+            _linked=0
+            break
+        fi
+        _probe="${_probe%/*}"
+    done
+    [[ $_linked -eq 0 ]] || return 1
+    _physical=$(cd -P "$_prefix" 2> /dev/null && pwd -P) || return 1
+    [[ "$_physical" == /* && "$_physical" != "$_prefix" ]] || return 1
+    _rest="${_entry:${#_prefix}}"
+    if [[ "$_physical" == "/" ]]; then
+        # An entry that is itself a link to the root would keep everything.
+        [[ -n "${_rest//\//}" ]] || return 1
+        _physical=""
+    fi
+    # The resolved folders are a name, not a pattern.
+    if [[ "$_physical" == *[*?\[]* ]]; then
+        for _meta in "*" "?" "["; do
+            _physical="${_physical//"$_meta"/\\$_meta}"
+        done
+    fi
+    printf -v "$1" '%s' "$_physical$_rest"
+}
+
+# Print, NUL-terminated, the other spellings of the wildcard entry $1 that lead
+# through a linked folder after its first wildcard: ~/de*/app must also keep
+# /Volumes/SSD/dev/app when ~/dev links there. The names come from the disk, so
+# this runs in a subshell with its own glob options. Letter case is ignored, as
+# the matcher does. Only links are printed, and a hundred is more than any real
+# entry reaches.
+_mole_linked_whitelist_spellings() (
+    entry="$1" rest="$1" prefix="" found=0
+    set +f
+    shopt -u nullglob failglob
+    shopt -s nocaseglob dotglob
+    IFS=""
+    while [[ "$rest" == /* && $found -lt 100 ]]; do
+        rest="${rest#/}"
+        prefix+="/${rest%%/*}"
+        [[ "$rest" == */* ]] && rest="/${rest#*/}" || rest=""
+        [[ "$prefix" == *[*?[]* ]] || continue
+        # shellcheck disable=SC2086 # The entry's wildcards must expand here.
+        for match in $prefix; do
+            [[ -L "$match" && -d "$match" ]] || continue
+            cd -P "$match" 2> /dev/null || continue
+            physical="$PWD"
+            if [[ "$physical" == "/" ]]; then
+                [[ -n "${rest//\//}" ]] || continue
+                physical=""
+            fi
+            for meta in "*" "?" "["; do
+                physical="${physical//"$meta"/\\$meta}"
+            done
+            printf '%s\0' "$physical$rest"
+            found=$((found + 1))
+            [[ $found -lt 100 ]] || break
+        done
+    done
+)
+
 # WHITELIST_PATTERNS with ASCII letters lowercased, for is_path_whitelisted.
+# An entry can name its folder in other ways too, and each is added beside it:
+# the physical path behind a link, /private/var and /private/tmp for /var and
+# /tmp, and the decomposed Unicode form. Adding never narrows what is kept.
 # An entry with a bracket expression stays as written: folding [!A-Z] or
 # [[:upper:]] would change what it matches, not just its case. The matcher
 # folds its other folders, segment by segment, at match time. Callers assign
@@ -1069,20 +1165,43 @@ _mole_glob_path_matches() {
 # folded again on every call, since its key could match another list.
 _MOLE_WHITELIST_FOLD_KEY=""
 _MOLE_WHITELIST_FOLDED_PATTERNS=()
+_MOLE_WHITELIST_HAS_NON_ASCII=0
 _mole_fold_whitelist_patterns() {
     local IFS=$'\x1f'
     local key="${#WHITELIST_PATTERNS[@]}"$'\x1f'"${WHITELIST_PATTERNS[*]}"
     [[ -n "$_MOLE_WHITELIST_FOLD_KEY" && "$key" == "$_MOLE_WHITELIST_FOLD_KEY" ]] && return 0
     _MOLE_WHITELIST_FOLDED_PATTERNS=()
-    local entry folded cacheable=1
+    _MOLE_WHITELIST_HAS_NON_ASCII=0
+    local entry spelling folded other cacheable=1
+    local -a spellings
     for entry in "${WHITELIST_PATTERNS[@]}"; do
         [[ "$entry" == *$'\x1f'* ]] && cacheable=0
-        if [[ "$entry" == *\[* ]]; then
-            folded="$entry"
-        else
-            mole_ascii_lowercase folded "$entry"
+        spellings=("$entry")
+        case "$entry" in
+            /var | /var/* | /tmp | /tmp/*) spellings+=("/private$entry") ;;
+        esac
+        if _mole_physical_whitelist_entry other "$entry"; then
+            spellings+=("$other")
         fi
-        _MOLE_WHITELIST_FOLDED_PATTERNS+=("$folded")
+        if [[ "$entry" == /*[*?[]* ]]; then
+            while IFS= read -r -d '' other; do
+                spellings+=("$other")
+            done < <(_mole_linked_whitelist_spellings "$entry")
+        fi
+        for spelling in "${spellings[@]}"; do
+            if _mole_decomposed_name other "$spelling"; then
+                _MOLE_WHITELIST_HAS_NON_ASCII=1
+                [[ "$other" == "$spelling" ]] || spellings+=("$other")
+            fi
+        done
+        for spelling in "${spellings[@]}"; do
+            if [[ "$spelling" == *\[* ]]; then
+                folded="$spelling"
+            else
+                mole_ascii_lowercase folded "$spelling"
+            fi
+            _MOLE_WHITELIST_FOLDED_PATTERNS+=("$folded")
+        done
     done
     _MOLE_WHITELIST_FOLD_KEY=""
     [[ $cacheable -eq 1 ]] && _MOLE_WHITELIST_FOLD_KEY="$key"
@@ -1107,6 +1226,27 @@ is_path_whitelisted() {
     # one ignores case and each folder with one matches exactly. Every path the
     # exact match keeps is still kept, so for a keep rule this only keeps more.
     _mole_fold_whitelist_patterns
+
+    _mole_path_matches_whitelist "$target_path" && return 0
+
+    # The same folder under its other names, as _mole_fold_whitelist_patterns
+    # adds them to the entries. A second look can only keep more.
+    case "$target_path" in
+        /var | /var/* | /tmp | /tmp/*)
+            target_path="/private$target_path"
+            _mole_path_matches_whitelist "$target_path" && return 0
+            ;;
+    esac
+    [[ $_MOLE_WHITELIST_HAS_NON_ASCII -eq 1 ]] || return 1
+    local decomposed_target
+    _mole_decomposed_name decomposed_target "$target_path" || return 1
+    [[ "$decomposed_target" != "$target_path" ]] || return 1
+    _mole_path_matches_whitelist "$decomposed_target"
+}
+
+# Match one spelling of a path against _MOLE_WHITELIST_FOLDED_PATTERNS.
+_mole_path_matches_whitelist() {
+    local target_path="$1"
 
     # Normalize path (collapse consecutive slashes, remove trailing slash while
     # preserving "/"). Callers sometimes concat a glob expansion that already

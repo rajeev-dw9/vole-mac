@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -81,11 +82,49 @@ func scanHome(t *testing.T) string {
 	return home
 }
 
+// allocatedSize is what a file takes on disk, the size every scan reports.
+func allocatedSize(t *testing.T, path string) int64 {
+	t.Helper()
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return getActualFileSize(path, info)
+}
+
 // Test-only shortcuts to the production entry points, which take a scan
 // publication, an entry limit or a shared limiter.
 
 func saveCacheToDisk(path string, result scanResult) error {
 	return saveCacheToDiskWithOptions(newScanPublication(context.Background(), nil), path, result, false)
+}
+
+func scanPathConcurrentWithOptions(ctx context.Context, root string, filesScanned, dirsScanned, bytesScanned *int64, currentPath *atomic.Value, useSpotlight bool, entryLimit int) (scanResult, error) {
+	return scanPathConcurrentWithLimiter(ctx, root, filesScanned, dirsScanned, bytesScanned, currentPath, useSpotlight, entryLimit, nil, scanCacheReuse, newScanPublication(ctx, nil))
+}
+
+func scanPathConcurrentAllEntries(ctx context.Context, root string, filesScanned, dirsScanned, bytesScanned *int64, currentPath *atomic.Value) (scanResult, error) {
+	return scanPathConcurrentWithOptions(ctx, root, filesScanned, dirsScanned, bytesScanned, currentPath, true, 0)
+}
+
+func defaultJSONScan() jsonScan { return jsonScan{ctx: context.Background()} }
+
+func performScanForJSON(path string, isOverview bool) jsonOutput {
+	result, err := defaultJSONScan().perform(path, isOverview)
+	if err != nil {
+		panic(err)
+	}
+	return result
+}
+
+func performDirectoryScanForJSON(path string) jsonOutput { return performScanForJSON(path, false) }
+
+func performOverviewScanForJSONWithEntries(path string, insightEntries, overviewEntries []dirEntry) jsonOutput {
+	return defaultJSONScan().performOverviewWithEntries(path, insightEntries, overviewEntries)
+}
+
+func writeJSONResults(w io.Writer, targets []string, isOverview bool) error {
+	return defaultJSONScan().writeResults(w, targets, isOverview)
 }
 
 func scanPathConcurrent(ctx context.Context, root string, filesScanned, dirsScanned, bytesScanned *int64, currentPath *atomic.Value) (scanResult, error) {

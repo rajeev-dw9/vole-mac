@@ -1062,6 +1062,7 @@ source "$PROJECT_ROOT/lib/clean/project.sh"
 fixture_project="$HOME/projects/app"
 fixture_entry="$fixture_project/build"
 mkdir -p "$fixture_entry"
+printf '{}' > "$fixture_project/package.json"
 printf payload > "$fixture_entry/output.lock"
 touch -t 202001010000 "$fixture_entry/output.lock" "$fixture_entry"
 PURGE_SEARCH_PATHS=("$HOME/projects")
@@ -1115,7 +1116,7 @@ source "$PROJECT_ROOT/lib/clean/project.sh"
 
 rust_proj="$HOME/www/rust-app"
 mkdir -p "$rust_proj/target/debug"
-touch "$rust_proj/Cargo.toml"
+touch "$rust_proj/Cargo.toml" "$rust_proj/target/.rustc_info.json"
 
 py_proj="$HOME/www/py-app"
 mkdir -p "$py_proj/.venv/bin"
@@ -1351,7 +1352,8 @@ cd /
 sleep 0 &
 gone=$!
 wait "$gone"
-_PURGE_OPEN_SNAPSHOT=$(printf 'p%s\nfcwd\nn%s\n' "$gone" "$artifact")
+_PURGE_OPEN_SNAPSHOT="$HOME/exited-listing"
+printf 'p%s\nfcwd\nn%s\n' "$gone" "$artifact" > "$_PURGE_OPEN_SNAPSHOT"
 rc=0
 purge_artifact_in_use "$artifact" || rc=$?
 echo "EXITED_RC=$rc"
@@ -1381,7 +1383,7 @@ count_file="$HOME/lsof-count"
 held=""
 for i in $(seq -w 1 20); do
     mkdir -p "$HOME/www/p$i/target/debug"
-    touch "$HOME/www/p$i/Cargo.toml"
+    touch "$HOME/www/p$i/Cargo.toml" "$HOME/www/p$i/target/.rustc_info.json"
 done
 held=$(cd "$HOME/www/p07/target" && /bin/pwd -P)
 run_with_timeout() {
@@ -1436,7 +1438,7 @@ count_file="$HOME/lsof-count"
 mode=fail
 for i in 1 2 3; do
     mkdir -p "$HOME/www/f$i/target/debug"
-    touch "$HOME/www/f$i/Cargo.toml"
+    touch "$HOME/www/f$i/Cargo.toml" "$HOME/www/f$i/target/.rustc_info.json"
 done
 run_with_timeout() {
     shift
@@ -1486,7 +1488,7 @@ SCRIPT
     mkdir -p "$project/target/debug" "$HOME/.config/vole" "$HOME/.cache/vole"
     touch "$project/Cargo.toml"
     head -c 4096 /dev/zero > "$project/target/debug/app"
-    touch -t 202001010000 "$project/target/debug/app" "$project/target/debug" "$project/target" "$project/Cargo.toml"
+    touch -t 202001010000 "$project/target/.rustc_info.json" "$project/target/debug/app" "$project/target/debug" "$project/target" "$project/Cargo.toml"
     printf '%s\n' "$HOME/www" > "$HOME/.config/vole/purge_paths"
     (cd "$project" && exec sleep 30) &
     local holder=$!
@@ -1570,7 +1572,7 @@ count_file=$(mktemp)
 items=""
 for i in 1 2 3 4 5 6; do
     mkdir -p "$HOME/www/p$i/target"
-    touch "$HOME/www/p$i/Cargo.toml"
+    touch "$HOME/www/p$i/Cargo.toml" "$HOME/www/p$i/target/.rustc_info.json"
     items+="$HOME/www/p$i/target"$'\n'
 done
 run_with_timeout() {
@@ -1836,7 +1838,7 @@ count_file=$(mktemp)
 items=""
 for i in 1 2 3 4 5 6; do
     mkdir -p "$HOME/www/p$i/target"
-    touch "$HOME/www/p$i/Cargo.toml"
+    touch "$HOME/www/p$i/Cargo.toml" "$HOME/www/p$i/target/.rustc_info.json"
     items+="$HOME/www/p$i/target"$'\n'
 done
 run_with_timeout() {
@@ -1883,7 +1885,7 @@ source "$PROJECT_ROOT/lib/clean/project.sh"
 count_file=$(mktemp)
 for i in 1 2 3 4 5 6; do
     mkdir -p "$HOME/www/p$i/target"
-    touch "$HOME/www/p$i/Cargo.toml"
+    touch "$HOME/www/p$i/Cargo.toml" "$HOME/www/p$i/target/.rustc_info.json"
 done
 run_with_timeout() {
     shift
@@ -1948,7 +1950,7 @@ SCRIPT
     local la_dir="$HOME/Library/LaunchAgents"
     local proj="$HOME/www/unreadable-la"
     mkdir -p "$la_dir" "$proj/target"
-    touch "$proj/Cargo.toml"
+    touch "$proj/Cargo.toml" "$proj/target/.rustc_info.json"
     chmod 000 "$la_dir"
     run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" PROJ="$proj" /bin/bash --noprofile --norc <<'SCRIPT'
 set -euo pipefail
@@ -2028,9 +2030,9 @@ SCRIPT
     # The final check printed "final removal check failed" for an artifact a
     # LaunchAgent started to reference between review and removal.
     local count
-    count=$(grep -c 'referenced by a LaunchAgent; unload or update the plist, then run vole purge again' "$PROJECT_ROOT/lib/clean/project.sh")
+    count=$(grep -c 'referenced by a LaunchAgent; unload or update the plist, then run purge again' "$PROJECT_ROOT/lib/clean/project.sh")
     [ "$count" -eq 2 ] || { echo "sites: $count"; return 1; }
-    run grep -B2 'final removal check failed; re-run vole purge to review it again' "$PROJECT_ROOT/lib/clean/project.sh"
+    run grep -B2 'final removal check failed; re-run purge to review it again' "$PROJECT_ROOT/lib/clean/project.sh"
     [ "$status" -eq 0 ] || return 1
     [[ "$output" == *"referenced by a LaunchAgent"* ]] || { echo "$output"; return 1; }
 }
@@ -2049,11 +2051,12 @@ run_with_timeout() {
 _PURGE_SINK_LISTING='n/old-cache'
 _PURGE_SINK_LISTING_SECOND="$SECONDS"
 _purge_take_lsof_snapshots
-[[ "$_PURGE_OPEN_SNAPSHOT" == $'p123\nf3\nn/current' ]] || exit 1
+[[ "$(cat "$_PURGE_OPEN_SNAPSHOT")" == $'p123\nf3\nn/current' ]] || exit 1
+snapshot_file="$_PURGE_OPEN_SNAPSHOT"
 [[ "$_PURGE_SINK_LISTING" == 'n/old-cache' ]] || exit 1
 mode=warning
 _purge_take_lsof_snapshots
-[[ -z "$_PURGE_OPEN_SNAPSHOT" ]] || exit 1
+[[ -z "$_PURGE_OPEN_SNAPSHOT" && ! -e "$snapshot_file" ]] || exit 1
 _PURGE_SINK_LISTING_SECOND=-1
 rc=0
 _purge_open_listing || rc=$?
@@ -2293,4 +2296,245 @@ printf '%s\n' "/Users/me/my.project/target" | grep -Eq "$re"
 ! printf '%s\n' "/Users/me/myXproject/target" | grep -Eq "$re"
 SCRIPT
 	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "purge keeps the folder the running engine lives in" {
+	# The in-use probe leaves out Vole's own processes, so a Vole.app built into
+	# dist/ and started from there deleted itself.
+	local project="$HOME/www/vole-src"
+	mkdir -p "$project/dist/Vole.app/Contents/Resources/engine" "$project/build/out"
+	cp -R "$PROJECT_ROOT/lib" "$project/dist/Vole.app/Contents/Resources/engine/lib"
+	printf '{}' > "$project/package.json"
+	run env HOME="$HOME" PROJECT="$project" /bin/bash --noprofile --norc <<'SCRIPT'
+set -euo pipefail
+source "$PROJECT/dist/Vole.app/Contents/Resources/engine/lib/clean/project.sh"
+purge_artifact_in_use() { return 1; }
+purge_artifact_launch_agent_protected() { return 1; }
+for name in dist build; do
+    rc=0
+    is_protected_purge_artifact "$PROJECT/$name" || rc=$?
+    echo "$name=$rc:$PURGE_PROTECTION_REASON"
+done
+SCRIPT
+	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
+	[[ "$output" == *"dist=0:in_use"* ]] || { echo "$output"; return 1; }
+	[[ "$output" == *"build=1:"* ]] || { echo "$output"; return 1; }
+}
+
+@test "purge keeps build, dist and target folders no build tool accounts for" {
+	run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc <<'SCRIPT'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/clean/project.sh"
+purge_artifact_in_use() { return 1; }
+purge_artifact_launch_agent_protected() { return 1; }
+purge_node_project_running() { return 1; }
+www="$HOME/www/evidence [1]"
+verdict() {
+    local rc=0
+    is_protected_purge_artifact "$www/$1" || rc=$?
+    echo "$1=$rc"
+}
+for dir in thesis/build office/target photos/dist report/coverage maths/obj; do
+    mkdir -p "$www/$dir"
+    printf x > "$www/$dir/only-copy.docx"
+done
+mkdir -p "$www/web/dist" "$www/web/coverage" "$www/rust/target" "$www/cmake/build" \
+    "$www/ios/build" "$www/net/obj" "$www/lean/.lake/build" "$www/moved/target"
+touch "$www/web/package.json" "$www/rust/Cargo.toml" "$www/cmake/build/CMakeCache.txt" \
+    "$www/net/App.csproj" "$www/moved/target/.rustc_info.json"
+mkdir "$www/ios/App.xcodeproj"
+# Lecture notes in a folder Maven also happens to use.
+mkdir -p "$www/school/target/classes"
+printf x > "$www/school/target/classes/only-copy.docx"
+# Source crates in target/<board>/ beside the workspace's own Cargo.toml.
+mkdir -p "$www/firmware/target/stm32/src" "$www/maven/target/maven-status" "$www/kept/target"
+touch "$www/firmware/Cargo.toml" "$www/firmware/target/stm32/Cargo.toml" "$www/firmware/target/stm32/src/main.rs" \
+    "$www/maven/pom.xml" "$www/rust/target/.rustc_info.json"
+# Where Git calls target/ output, the file beside it is enough.
+printf '/target/\n' > "$www/kept/.gitignore"
+printf x > "$www/kept/target/app"
+touch "$www/kept/Cargo.toml"
+git init -q "$www/kept"
+git -C "$www/kept" add .
+for dir in thesis/build office/target photos/dist report/coverage maths/obj school/target firmware/target maven/target kept/target \
+    web/dist web/coverage rust/target cmake/build ios/build net/obj lean/.lake/build moved/target; do
+    verdict "$dir"
+done
+SCRIPT
+	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
+	local name
+	for name in thesis/build office/target photos/dist report/coverage maths/obj school/target firmware/target; do
+		[[ "$output" == *"$name=0"* ]] || { echo "offered $name: $output"; return 1; }
+	done
+	for name in web/dist web/coverage rust/target cmake/build ios/build net/obj lean/.lake/build moved/target maven/target kept/target; do
+		[[ "$output" == *"$name=1"* ]] || { echo "kept $name: $output"; return 1; }
+	done
+}
+
+@test "purge keeps everyday-named folders Git has no copy of" {
+	run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc <<'SCRIPT'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/clean/project.sh"
+purge_artifact_in_use() { return 1; }
+purge_artifact_launch_agent_protected() { return 1; }
+www="$HOME/www/unrecorded"
+verdict() {
+    local rc=0
+    is_protected_purge_artifact "$www/$1" || rc=$?
+    echo "$1=$rc:$PURGE_PROTECTION_UNVERIFIED"
+}
+# New work git status reports as untracked, beside output the project ignores.
+mkdir -p "$www/app/build" "$www/app/dist" "$www/app/node_modules/p"
+printf 'dist/\n' > "$www/app/.gitignore"
+printf '{}' > "$www/app/package.json"
+printf x > "$www/app/build/deploy.sh"
+printf x > "$www/app/dist/out.js"
+git init -q "$www/app"
+# A project Git tracks nothing of yet cannot say what is output.
+echo NEW
+verdict app/dist
+git -C "$www/app" add .gitignore package.json
+echo ADDED
+verdict app/build
+verdict app/dist
+# An installed plugin the repository ignores whole ships its own build output.
+mkdir -p "$www/site/plugins/shop/vendor" "$www/site/plugins/shop/dist" "$www/site/dist"
+printf 'plugins/\n/dist/\n' > "$www/site/.gitignore"
+printf '{}' > "$www/site/plugins/shop/composer.json"
+printf '{}' > "$www/site/plugins/shop/package.json"
+printf '{}' > "$www/site/package.json"
+printf x > "$www/site/plugins/shop/vendor/autoload.php"
+printf x > "$www/site/plugins/shop/dist/shop.js"
+printf x > "$www/site/dist/site.js"
+git init -q "$www/site"
+git -C "$www/site" add .gitignore package.json
+verdict site/plugins/shop/vendor
+verdict site/plugins/shop/dist
+verdict site/dist
+# One force-added file does not give Git a copy of the ignored rest.
+printf x > "$www/site/plugins/shop/shop.php"
+git -C "$www/site" add -f plugins/shop/shop.php
+echo FORCED
+verdict site/plugins/shop/vendor
+verdict site/plugins/shop/dist
+echo RULES
+# The rule hides what is in build/, not build/ itself: an allow-list
+# repository, and a folder that is kept but for its contents.
+mkdir -p "$www/allow/build" "$www/inside/dist" "$www/wp/plugins/shop/build" "$www/mono/pkg/dist"
+printf '*\n!*/\n!package.json\n' > "$www/allow/.gitignore"
+printf 'dist/*\n' > "$www/inside/.gitignore"
+# Every plugin's files are hidden, though no plugin folder is.
+printf '/plugins/*/*\n' > "$www/wp/.gitignore"
+printf 'dist/\n' > "$www/mono/.gitignore"
+for dir in allow inside wp wp/plugins/shop mono mono/pkg; do
+    printf '{}' > "$www/$dir/package.json"
+done
+for dir in allow/build inside/dist wp/plugins/shop/build mono/pkg/dist; do
+    printf x > "$www/$dir/deploy.sh"
+done
+for dir in allow inside wp mono; do
+    git init -q "$www/$dir"
+    git -C "$www/$dir" add .
+done
+verdict allow/build
+verdict inside/dist
+verdict wp/plugins/shop/build
+verdict mono/pkg/dist
+SCRIPT
+	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
+	[[ "$output" == *"NEW"*"app/dist=0:false"*"ADDED"* ]] || { echo "$output"; return 1; }
+	[[ "${output#*ADDED}" == *"app/build=0:false"* ]] || { echo "$output"; return 1; }
+	[[ "${output#*ADDED}" == *"app/dist=1:"* ]] || { echo "$output"; return 1; }
+	[[ "$output" == *"site/plugins/shop/vendor=0:false"* ]] || { echo "$output"; return 1; }
+	[[ "$output" == *"site/plugins/shop/dist=0:false"* ]] || { echo "$output"; return 1; }
+	[[ "$output" == *"site/dist=1:"* ]] || { echo "$output"; return 1; }
+	[[ "${output#*FORCED}" == *"vendor=0:false"*"dist=0:false"*RULES* ]] || { echo "$output"; return 1; }
+	local name
+	for name in allow/build inside/dist wp/plugins/shop/build; do
+		[[ "$output" == *"$name=0:false"* ]] || { echo "offered $name: $output"; return 1; }
+	done
+	[[ "$output" == *"mono/pkg/dist=1:"* ]] || { echo "$output"; return 1; }
+}
+
+@test "a dotfiles repository at the home says nothing about the projects below it" {
+	local home="$BATS_TEST_TMPDIR/dotfiles-home"
+	mkdir -p "$home/www/app/dist"
+	printf '*\n' > "$home/.gitignore"
+	printf '{}' > "$home/www/app/package.json"
+	printf x > "$home/www/app/dist/out.js"
+	git init -q "$home"
+	run env HOME="$home" PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc <<'SCRIPT'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/clean/project.sh"
+rc=0
+purge_artifact_has_authored_content "$HOME/www/app/dist" || rc=$?
+echo "RC=$rc"
+SCRIPT
+	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
+	[[ "$output" == *"RC=1"* ]] || { echo "$output"; return 1; }
+}
+
+@test "purge keeps a Terragrunt cache that holds Terraform state" {
+	run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc <<'SCRIPT'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/clean/project.sh"
+cache="$HOME/www/infra/.terragrunt-cache"
+module="$cache/abc/def"
+mkdir -p "$module/.terraform"
+touch "$HOME/www/infra/terragrunt.hcl"
+# Backend settings `init` writes again, not state.
+printf '{}' > "$module/.terraform/terraform.tfstate"
+check() {
+    local rc=0
+    purge_artifact_has_authored_content "$cache" || rc=$?
+    echo "$1=$rc"
+}
+check backend
+printf '{}' > "$module/terraform.tfstate"
+check state
+mv "$module/terraform.tfstate" "$module/terraform.tfstate.backup"
+check backup
+SCRIPT
+	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
+	[[ "$output" == *"backend=1"* && "$output" == *"state=0"* && "$output" == *"backup=0"* ]] || { echo "$output"; return 1; }
+}
+
+@test "purge inspection never lets a repository's promisor remote run a program" {
+	# A partial clone fetches a missing object through the upload program its own
+	# config names, so listing an unpacked project ran that program.
+	local work="$BATS_TEST_TMPDIR/promisor" sparse
+	mkdir -p "$work/repo/kept" "$work/repo/dropped/dist"
+	printf a > "$work/repo/kept/a"
+	printf b > "$work/repo/dropped/dist/b"
+	git init -q "$work/repo"
+	git -C "$work/repo" add -A
+	git -C "$work/repo" -c user.name=t -c user.email=t@invalid commit -qm x
+	git -C "$work/repo" sparse-checkout init --cone --sparse-index > /dev/null 2>&1 || skip "git has no sparse index"
+	git -C "$work/repo" sparse-checkout set kept > /dev/null 2>&1 || skip "git has no sparse index"
+	sparse=$(git -C "$work/repo" rev-parse HEAD:dropped)
+	rm -f "$work/repo/.git/objects/${sparse:0:2}/${sparse:2}"
+	printf '#!/bin/sh\ntouch "%s"\nexit 1\n' "$work/invoked" > "$work/upload"
+	chmod +x "$work/upload"
+	git -C "$work/repo" config core.repositoryformatversion 1
+	git -C "$work/repo" config extensions.partialClone evil
+	git -C "$work/repo" config remote.evil.url "$work/repo"
+	git -C "$work/repo" config remote.evil.promisor true
+	git -C "$work/repo" config remote.evil.uploadpack "$work/upload"
+	# The trap must be live, or the check below proves nothing.
+	git -C "$work/repo" ls-files -- ':(top,literal)dropped/dist' > /dev/null 2>&1 || true
+	[ -e "$work/invoked" ] || skip "this git does not fetch while listing"
+	rm -f "$work/invoked"
+
+	run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" REPO="$work/repo" /bin/bash --noprofile --norc <<'SCRIPT'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/clean/project.sh"
+mkdir -p "$REPO/dropped/dist"
+rc=0
+mole_path_has_git_tracked_files "$REPO/dropped/dist" || rc=$?
+echo "RC=$rc"
+SCRIPT
+	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
+	# The listing could not be completed, which keeps the folder.
+	[[ "$output" == *"RC=2"* ]] || { echo "$output"; return 1; }
+	[ ! -e "$work/invoked" ] || { echo "the repository's program ran"; return 1; }
 }

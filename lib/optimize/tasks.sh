@@ -26,6 +26,21 @@ opt_msg() {
     fi
 }
 
+# The paths a task deletes, under its row and at the depth the app reads as
+# part of that row. A preview says exactly which files the run would remove.
+opt_list_paths() {
+    local shown=0 max=20 path
+    for path in "$@"; do
+        if [[ $shown -ge $max ]]; then
+            printf '      and %d more\n' "$(($# - max))"
+            break
+        fi
+        path=$(mole_tilde_path "$path")
+        printf '      %s\n' "${path//[[:cntrl:]]/?}"
+        shown=$((shown + 1))
+    done
+}
+
 opt_numeric_kb() {
     local size_kb="${1:-0}"
     [[ "$size_kb" =~ ^[0-9]+$ ]] && echo "$size_kb" || echo "0"
@@ -249,6 +264,7 @@ opt_cache_refresh() {
     for target_path in "${cache_targets[@]}"; do
         [[ -e "$target_path" ]] || continue
         should_protect_path "$target_path" && continue
+        is_path_whitelisted "$target_path" && continue
 
         local size_kb=0
         local size_rc=0
@@ -324,6 +340,7 @@ opt_saved_state_cleanup() {
 
     local state_dir="$HOME/Library/Saved Application State"
     local removed=0
+    local -a removed_paths=()
     local scan_failed=0
     local remove_failed=0
 
@@ -347,7 +364,7 @@ opt_saved_state_cleanup() {
             scan_failed=1
         fi
         while IFS= read -r -d '' state_path; do
-            if should_protect_path "$state_path"; then
+            if should_protect_path "$state_path" || is_path_whitelisted "$state_path"; then
                 continue
             fi
             local remove_rc=0
@@ -356,16 +373,22 @@ opt_saved_state_cleanup() {
                 return "$remove_rc"
             elif [[ $remove_rc -eq 0 ]]; then
                 removed=$((removed + 1))
+                removed_paths+=("$state_path")
             else
                 remove_failed=$((remove_failed + 1))
             fi
         done < "$scan_file"
     fi
 
-    if [[ $scan_failed -eq 0 && $remove_failed -eq 0 ]]; then
-        opt_msg "App saved states optimized"
-    elif [[ $removed -gt 0 ]]; then
-        opt_msg "Removed $removed old saved state(s)"
+    if [[ $removed -gt 0 ]]; then
+        if [[ "${MOLE_DRY_RUN:-0}" == "1" ]]; then
+            opt_msg "Would delete $removed saved state(s) older than $MOLE_SAVED_STATE_AGE_DAYS days"
+            opt_list_paths "${removed_paths[@]}"
+        else
+            opt_msg "Deleted $removed saved state(s) older than $MOLE_SAVED_STATE_AGE_DAYS days"
+        fi
+    elif [[ $scan_failed -eq 0 && $remove_failed -eq 0 ]]; then
+        opt_msg "No saved states older than $MOLE_SAVED_STATE_AGE_DAYS days"
     fi
     if [[ $remove_failed -gt 0 ]]; then
         echo -e "  ${YELLOW}${ICON_WARNING}${NC} Failed to remove $remove_failed old saved state(s)"
@@ -395,6 +418,9 @@ opt_fix_broken_configs() {
 
     local broken_prefs=""
     local prefs_partial=0
+    # The count comes out of a subshell; the names go through this file.
+    local MOLE_BROKEN_PREFS_LIST=""
+    MOLE_BROKEN_PREFS_LIST=$(mktemp_file "optimize-broken-prefs" 2> /dev/null) || MOLE_BROKEN_PREFS_LIST=""
     broken_prefs=$(fix_broken_preferences) || prefs_partial=1
     broken_prefs=${broken_prefs:-0}
 
@@ -403,20 +429,28 @@ opt_fix_broken_configs() {
     fi
 
     if [[ "${MO_DEBUG:-}" == "1" ]]; then
-        debug_operation_detail "Files repaired" "$broken_prefs"
+        debug_operation_detail "Files removed" "$broken_prefs"
     fi
 
     export OPTIMIZE_CONFIGS_REPAIRED="${broken_prefs}"
-    if [[ $broken_prefs -gt 0 ]]; then
-        if [[ $prefs_partial -ne 0 ]]; then
-            echo -e "  ${YELLOW}${ICON_WARNING}${NC} Preference scan hit its time budget, repaired ${broken_prefs:-0} so far"
-        else
-            opt_msg "Repaired $broken_prefs corrupted preference files"
-        fi
-    elif [[ $prefs_partial -ne 0 ]]; then
-        echo -e "  ${YELLOW}${ICON_WARNING}${NC} Preference scan hit its time budget, repaired ${broken_prefs:-0} so far"
-    else
+    if [[ $prefs_partial -ne 0 ]]; then
+        local so_far="deleted $broken_prefs unreadable file(s) so far"
+        [[ "${MOLE_DRY_RUN:-0}" != "1" ]] || so_far="found $broken_prefs to delete so far"
+        echo -e "  ${YELLOW}${ICON_WARNING}${NC} Preference scan hit its time budget, $so_far"
+    elif [[ $broken_prefs -eq 0 ]]; then
         opt_msg "All preference files valid"
+    elif [[ "${MOLE_DRY_RUN:-0}" == "1" ]]; then
+        opt_msg "Would delete $broken_prefs unreadable preference file(s)"
+    else
+        opt_msg "Deleted $broken_prefs unreadable preference file(s)"
+    fi
+    if [[ "${MOLE_DRY_RUN:-0}" == "1" && -n "$MOLE_BROKEN_PREFS_LIST" && -s "$MOLE_BROKEN_PREFS_LIST" ]]; then
+        local broken_path
+        local -a broken_paths=()
+        while IFS= read -r broken_path; do
+            broken_paths+=("$broken_path")
+        done < "$MOLE_BROKEN_PREFS_LIST"
+        opt_list_paths "${broken_paths[@]}"
     fi
     optimize_task_result_from_counts "$broken_prefs" "$prefs_partial"
 }
@@ -486,9 +520,12 @@ opt_quarantine_cleanup() {
         return 0
     fi
 
-    if should_protect_path "$quarantine_db"; then
-        opt_msg "Quarantine database already clean"
-        optimize_task_result "$MOLE_OPTIMIZE_OUTCOME_UNCHANGED"
+    # Not should_protect_path: its com.apple.* rule keeps this file from being
+    # deleted, which made the task report "already clean" on every Mac. The rows
+    # are what this task is for, the file stays, and the user's list decides.
+    if is_path_whitelisted "$quarantine_db"; then
+        opt_msg "Quarantine database is protected · kept"
+        optimize_task_result "$MOLE_OPTIMIZE_OUTCOME_SKIPPED"
         return 0
     fi
 
@@ -520,7 +557,7 @@ opt_quarantine_cleanup() {
             optimize_task_result "$MOLE_OPTIMIZE_OUTCOME_FAILED"
         fi
     else
-        opt_msg "Quarantine history cleared ($row_count entries)"
+        opt_msg "Would clear the quarantine history ($row_count entries)"
         optimize_task_result "$MOLE_OPTIMIZE_OUTCOME_APPLIED"
     fi
 }
@@ -2294,7 +2331,8 @@ opt_login_items_audit() {
 
     if [[ ${#broken_items[@]} -gt 0 ]]; then
         for item in "${broken_items[@]}"; do
-            echo -e "  ${YELLOW}${ICON_WARNING}${NC} Broken login item: $item (app not found)"
+            # The name comes from another app: print it as text, never as escapes.
+            printf '  %b%s%b Broken login item: %s (app not found)\n' "$YELLOW" "$ICON_WARNING" "$NC" "$(mole_terminal_safe_text "$item")"
             broken=$((broken + 1))
         done
     fi

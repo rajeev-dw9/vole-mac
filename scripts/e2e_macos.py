@@ -71,6 +71,8 @@ def run_env():
     env = {k: v for k, v in os.environ.items()
            if not k.startswith("MOLE_TEST") and k not in ("MO_NO_OPLOG", "MOLE_DRY_RUN")}
     env["TERM"] = "xterm-256color"
+    # `completion` needs a `vole` on PATH, and a clean Mac has no link to one.
+    env["PATH"] = f"{ROOT}:{env.get('PATH', '/usr/bin:/bin:/usr/sbin:/sbin')}"
     return env
 
 

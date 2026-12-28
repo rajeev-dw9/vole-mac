@@ -50,13 +50,19 @@ ALLOWED_GROUPS: dict[tuple[str, ...], str] = {
         "menu_simple and menu_paginated are deliberately independent modules; "
         "sharing a helper would couple the fallback UI to the paginated one"
     ),
-    ("show_history_help", "show_installer_help"): (
-        "same help frame, different command text; the frame is the shared part and already is"
-    ),
 }
 
 FUNC_START = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\(\)\s*\{\s*$")
 FUNC_END = re.compile(r"^\}\s*$")
+
+# Help text: every line echoes. Such bodies collide once their strings are gone
+# and hold no logic that could drift.
+ECHO_LINE = re.compile(r"""^echo( -e)?( ("[^"]*"|'[^']*'))?$""")
+
+
+def only_echoes(body: list[str]) -> bool:
+    lines = [line.strip() for line in body]
+    return all(ECHO_LINE.match(line) for line in lines if line and not line.startswith("#"))
 
 
 def normalize(body: list[str]) -> str:
@@ -94,7 +100,7 @@ def collect_functions() -> dict[tuple[str, str], list[str]]:
             while cursor < len(lines) and not FUNC_END.match(lines[cursor]):
                 body.append(lines[cursor])
                 cursor += 1
-            if len(body) >= MIN_BODY_LINES:
+            if len(body) >= MIN_BODY_LINES and not only_echoes(body):
                 rel = path.relative_to(REPO_ROOT).as_posix()
                 functions[(rel, name)] = body
             index = cursor + 1

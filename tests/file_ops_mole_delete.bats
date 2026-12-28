@@ -1067,7 +1067,7 @@ $(prelude)
 if check_touchid_support; then
     expected="authentication failed|Check your credentials or restart Terminal"
 else
-    expected="authentication failed|Try 'vole touchid' to enable fingerprint auth"
+    expected="authentication failed|Try '\$(mole_cli_name) touchid' to enable fingerprint auth"
 fi
 actual=\$(diagnose_removal_failure "\$MOLE_ERR_AUTH_FAILED" "Microsoft Word")
 [[ "\$actual" == "\$expected" ]] || exit 1
@@ -1089,8 +1089,8 @@ diagnose_removal_failure "1" "Microsoft Word"
 EOF
 
     [ "$status" -eq 0 ]
-    [[ "$output" == *"authentication failed|Try 'vole touchid' to enable fingerprint auth"* ]] || return 1
-    [[ "$output" == *"permission denied|Try 'vole touchid' or check with 'ls -l'"* ]]
+    [[ "$output" == *"authentication failed|Try '$(printf '%q' "$PROJECT_ROOT/vole") touchid' to enable fingerprint auth"* ]] || return 1
+    [[ "$output" == *"permission denied|Try '$(printf '%q' "$PROJECT_ROOT/vole") touchid' or check with 'ls -l'"* ]]
 }
 
 @test "removal diagnosis ignores a same-named executable when the detector is missing" {
@@ -1113,7 +1113,7 @@ diagnose_removal_failure "\$MOLE_ERR_AUTH_FAILED" "Microsoft Word"
 EOF
 
     [ "$status" -eq 0 ]
-    [[ "$output" == *"authentication failed|Try 'vole touchid' to enable fingerprint auth"* ]] || return 1
+    [[ "$output" == *"authentication failed|Try '$(printf '%q' "$PROJECT_ROOT/vole") touchid' to enable fingerprint auth"* ]] || return 1
     [[ ! -e "$trace" ]]
 }
 

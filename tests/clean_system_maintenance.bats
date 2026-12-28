@@ -1912,7 +1912,7 @@ execute_optimization saved_state_cleanup
 EOF
 
     [ "$status" -eq 0 ]
-    [[ "$output" == *"App saved states optimized"* ]]
+    [[ "$output" == *"No saved states older than 30 days"* ]]
 }
 
 @test "opt_saved_state_cleanup reports a removal failure" {
@@ -2015,7 +2015,7 @@ execute_optimization fix_broken_configs
 EOF
 
     [ "$status" -eq 0 ]
-    [[ "$output" == *"Repaired 2 corrupted preference files"* ]]
+    [[ "$output" == *"Deleted 2 unreadable preference file(s)"* ]]
 }
 
 @test "clean_deep_system cleans memory exception reports" {
@@ -2108,8 +2108,7 @@ safe_sudo_find_delete() {
     return 0
 }
 safe_sudo_remove() { return 0; }
-log_success() { :; }
-log_info() { echo "$*"; }
+log_success() { echo "SUCCESS:$1"; }
 find() { return 0; }
 mock_run_with_timeout_skipping_var_folders
 
@@ -2118,8 +2117,34 @@ cat "$CALL_LOG"
 EOF
 
     [ "$status" -eq 0 ]
-    [[ "$output" == *"[DRY-RUN] Would remove"* ]] || return 1
-    [[ "$output" == *"1 old memory exception reports"* ]]
+    [[ "$output" == *"Memory exception reports · "*"1 item, "*"dry"* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *"SUCCESS:"* ]] || { echo "$output"; return 1; }
+}
+
+@test "a system preview row reads as a preview and logs no success" {
+    run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" LOG_FILE="$HOME/system-row.log" NO_COLOR=1 \
+        /bin/bash --noprofile --norc <<'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/core/common.sh"
+source "$PROJECT_ROOT/lib/clean/system.sh"
+log_success() { echo "SUCCESS:$1"; }
+strip() { sed $'s/\033\\[[0-9;]*m//g'; }
+DRY_RUN=true
+_system_row "System caches" 3 2048 | strip
+_system_row "Install macOS Sequoia.app" 1 1048576 "Install macOS Sequoia.app, 1.07GB" | strip
+_system_row "Rebuildable system caches" 1 "" "Rebuildable system caches, 1 item" | strip
+DRY_RUN=false
+_system_row "System caches" 3 2048
+_system_row "Rebuildable system caches" 1 "" "Rebuildable system caches, 1 item"
+echo "TOTAL=$files_cleaned/$total_size_cleaned"
+EOF
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    # The app reads these: "label · [N items, ]SIZE dry".
+    [[ "$output" == *"System caches · 3 items, 2.1MB dry"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"Install macOS Sequoia.app · 1 item, 1.07GB dry"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"Rebuildable system caches · 1 item, unknown dry"* ]] || { echo "$output"; return 1; }
+    [ "$(grep -c SUCCESS: <<< "$output")" -eq 2 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"SUCCESS:Rebuildable system caches, 1 item"* ]] || { echo "$output"; return 1; }
 }
 
 @test "clean_deep_system does not log memory exception success when nothing cleaned" {

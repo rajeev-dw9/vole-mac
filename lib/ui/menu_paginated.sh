@@ -521,6 +521,10 @@ paginated_multi_select() {
                 while [[ -n "$query_display" ]] && (($(get_display_width "$query_display") + 3 > query_width)); do
                     query_display="${query_display:1}"
                 done
+                # Byte-wise cuts can leave the tail of a UTF-8 character first.
+                while [[ "${LC_ALL:-}" == C && "$query_display" == [$'\200'-$'\277']* ]]; do
+                    query_display="${query_display:1}"
+                done
                 query_display="...$query_display"
             fi
             printf "\r\033[2K${YELLOW}/ Search: %s%s${NC}  ${GRAY}%s${NC}\n" "$query_display" "$marker" "$counts" >&2
@@ -531,6 +535,20 @@ paginated_multi_select() {
         fi
     }
 
+    # Remove the last whole character from the search. Under LC_ALL=C a single
+    # ${text%?} would leave the first bytes of a UTF-8 character behind.
+    filter_drop_last_char() {
+        local lc_was_set="${LC_ALL+x}" lc_before="${LC_ALL:-}"
+        LC_ALL=C
+        while [[ "$filter_text" == *[$'\200'-$'\277'] ]]; do
+            filter_text="${filter_text%?}"
+            filter_text_lower="${filter_text_lower%?}"
+        done
+        filter_text="${filter_text%?}"
+        filter_text_lower="${filter_text_lower%?}"
+        if [[ -n "$lc_was_set" ]]; then LC_ALL="$lc_before"; else unset LC_ALL; fi
+    }
+
     # Handle filter character input (reduces code duplication)
     # Returns 0 if character was handled, 1 if not in filter mode
     handle_filter_char() {
@@ -538,7 +556,9 @@ paginated_multi_select() {
         if [[ -z "${MOLE_READ_KEY_FORCE_CHAR:-}" ]]; then
             return 1
         fi
-        if [[ "$char" =~ ^[[:print:]]$ ]]; then
+        # Not [[:print:]]: under LC_ALL=C the bytes of a UTF-8 character arrive
+        # one by one and none of them counts as printable.
+        if [[ -n "$char" && "$char" != [[:cntrl:]] ]]; then
             local char_lower
             char_lower=$(printf "%s" "$char" | LC_ALL=C tr '[:upper:]' '[:lower:]')
             filter_text+="$char"
@@ -997,8 +1017,7 @@ paginated_multi_select() {
                 ;;
             "DELETE")
                 if [[ -n "$filter_text" ]]; then
-                    filter_text="${filter_text%?}"
-                    filter_text_lower="${filter_text_lower%?}"
+                    filter_drop_last_char
                     if [[ -z "$filter_text" ]]; then
                         filter_text_lower=""
                     fi

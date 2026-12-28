@@ -166,3 +166,21 @@ EOF
 
 	[[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
 }
+
+@test "optimize task finish prints the outcome only when the app asks for it" {
+	run env PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc <<'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/optimize/outcomes.sh"
+
+one_task() {
+    optimize_task_start
+    optimize_task_result "$2"
+    optimize_task_finish "$1"
+}
+[[ -z "$(one_task cache_refresh unchanged)" ]] || exit 1
+export MOLE_OPTIMIZE_SHOW_OUTCOME=1
+[[ "$(one_task disk_verify skipped)" == "  • outcome: skipped" ]] || exit 1
+EOF
+
+	[[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+}

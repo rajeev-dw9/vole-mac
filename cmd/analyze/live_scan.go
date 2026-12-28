@@ -191,6 +191,13 @@ func readLiveScanInitialEntries(root string, limiter *scanLimiter) (scanResult, 
 		if child.IsDir() {
 			hasOverviewIgnoredDirs = hasOverviewIgnoredDirs || overviewDuIgnoreNames[child.Name()]
 			if defaultSkipDirs[child.Name()] {
+				state = scanPartial
+				entries = append(entries, dirEntry{
+					Name:  child.Name(),
+					Path:  fullPath,
+					State: scanUnavailable,
+					IsDir: true,
+				})
 				continue
 			}
 			if isRootDir && skipSystemDirs[child.Name()] {
@@ -246,7 +253,7 @@ func readLiveScanInitialEntries(root string, limiter *scanLimiter) (scanResult, 
 			IsDir:      false,
 			LastAccess: lastAccess,
 		})
-		if !shouldSkipFileForLargeTracking(fullPath) && size >= largeFileWarmupMinSize {
+		if size >= largeFileWarmupMinSize {
 			largeFiles = append(largeFiles, fileEntry{Name: child.Name(), Path: fullPath, Size: size})
 		}
 	}

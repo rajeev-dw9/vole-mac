@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
@@ -43,7 +44,40 @@ func displayPathWithHome(path, home string) string {
 }
 
 func displayPath(path string) string {
-	return displayPathWithHome(path, resolveDisplayHome())
+	return displaySafe(displayPathWithHome(path, resolveDisplayHome()))
+}
+
+// displaySafe makes text that can hold a file name fit for one terminal line.
+// Raw control characters let a name move the cursor, clear the screen or push
+// the Trash confirmation out of view, and the bidi overrides can make a name
+// read backwards. Finder's own "Icon\r" is enough to break a row. Only what is
+// drawn changes: actions keep using the raw path.
+func displaySafe(s string) string {
+	unsafe := func(r rune) bool {
+		return unicode.IsControl(r) || r == utf8.RuneError ||
+			(r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069)
+	}
+	if !strings.ContainsFunc(s, unsafe) {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case r == utf8.RuneError || !unsafe(r):
+			b.WriteRune(r)
+		case r <= 0xff:
+			fmt.Fprintf(&b, `\x%02x`, r)
+		default:
+			fmt.Fprintf(&b, `\u%04x`, r)
+		}
+	}
+	return b.String()
 }
 
 // truncateMiddle trims the middle, keeping head and tail.

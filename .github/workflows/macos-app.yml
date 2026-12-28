@@ -1,0 +1,88 @@
+name: macOS app
+
+# Builds Vole.app on a real Mac and keeps the result as a downloadable
+# artifact: the zip, a disk image that a Linux build cannot make, the source
+# archive and the checksums. The bundle is ad-hoc signed here (no developer
+# identity, no secrets), which seals it; Gatekeeper still asks on first launch,
+# as the read-me explains.
+#
+# Start it from the Actions tab (workflow_dispatch), or push a tag such as
+# vole-1.2.3. It also smoke-tests the built app: the bundle verifies, the
+# programs run on the runner's architecture, and the app's local server
+# answers with the engine found inside the bundle.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["vole-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Vole.app
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build the app, zip and disk image
+        run: packaging/build-macos-app.sh dist
+
+      - name: Check the bundle
+        run: |
+          set -euo pipefail
+          mkdir check
+          ditto -x -k dist/Vole-*-macos.zip check
+          app="check/Vole.app"
+          codesign --verify --deep --strict "$app"
+          plutil -lint "$app/Contents/Info.plist"
+          test -f "$app/Contents/Resources/vole.icns"
+          test -s "$app/Contents/Resources/THIRD-PARTY-NOTICES.md"
+          test -f dist/Vole-*-macos-source.tar.gz
+          (cd dist && shasum -a 256 -c SHA256SUMS)
+          lipo -archs "$app/Contents/MacOS/Vole" | grep -q arm64
+          lipo -archs "$app/Contents/MacOS/Vole" | grep -q x86_64
+          for tool in analyze-go status-go; do
+            lipo -archs "$app/Contents/Resources/engine/bin/$tool" | grep -q arm64
+            lipo -archs "$app/Contents/Resources/engine/bin/$tool" | grep -q x86_64
+          done
+          # The engine inside the bundle runs from where it is.
+          "$app/Contents/Resources/engine/vole" --version
+          "$app/Contents/Resources/engine/vole" status --json > status.json
+          python3 -c 'import json; d = json.load(open("status.json")); assert "cpu" in d, d.keys()'
+          "$app/Contents/Resources/engine/vole" clean --dry-run < /dev/null > /dev/null
+          # Nothing of an upstream install was created by those runs.
+          for dir in "$HOME/.config/mole" "$HOME/.cache/mole" "$HOME/Library/Logs/mole"; do
+            if [ -e "$dir" ]; then echo "unexpected $dir"; exit 1; fi
+          done
+          hdiutil verify dist/Vole-*-macos.dmg
+
+      # Packages built on Linux are sealed by packaging/adhoc_sign.py. Only a
+      # Mac can say whether macOS accepts that seal.
+      - name: Check the Linux signer against codesign
+        run: |
+          set -euo pipefail
+          cp -R check/Vole.app check/Resealed.app
+          for program in MacOS/Vole Resources/engine/bin/analyze-go Resources/engine/bin/status-go; do
+            codesign --remove-signature "check/Resealed.app/Contents/$program"
+          done
+          python3 packaging/adhoc_sign.py check/Resealed.app
+          codesign --verify --deep --strict --verbose=2 check/Resealed.app
+          for tool in analyze-go status-go; do
+            codesign --verify --strict --verbose=2 "check/Resealed.app/Contents/Resources/engine/bin/$tool"
+          done
+          check/Resealed.app/Contents/Resources/engine/bin/status-go --json > /dev/null
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vole-macos
+          path: |
+            dist/Vole-*-macos.zip
+            dist/Vole-*-macos.dmg
+            dist/Vole-*-macos-source.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error

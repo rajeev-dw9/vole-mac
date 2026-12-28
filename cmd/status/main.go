@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"runtime"
 	"strings"
@@ -172,6 +173,10 @@ func processWatchOptionsFromFlags() ProcessWatchOptions {
 }
 
 func validateFlags() error {
+	// The flag package accepts NaN and Inf, which JSON cannot carry.
+	if math.IsNaN(*procCPUThreshold) || math.IsInf(*procCPUThreshold, 0) {
+		return fmt.Errorf("--proc-cpu-threshold must be a number >= 0")
+	}
 	if *procCPUThreshold < 0 {
 		return fmt.Errorf("--proc-cpu-threshold must be >= 0")
 	}

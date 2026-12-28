@@ -160,7 +160,44 @@ EOF
 	expected_version="$(grep '^VERSION=' "$PROJECT_ROOT/vole" | head -1 | sed 's/VERSION=\"\(.*\)\"/\1/')"
 	run env HOME="$HOME" "$PROJECT_ROOT/vole" --version
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"$expected_version"* ]]
+	[[ "$output" == *"$expected_version"* ]] || return 1
+	[[ "$output" == *"Vole version 2.0.0 (Birch)"* ]] || { echo "$output"; return 1; }
+	[[ "$output" == *"Engine: based on Mole CLI 1.77.0 for macOS"* ]] || { echo "$output"; return 1; }
+	# Packaging and Vole.app read the bare number from this line.
+	[[ "$expected_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+}
+
+@test "vole --version reports the overall SIP state, not the rows of a custom configuration" {
+	local status_line want
+	while IFS='|' read -r status_line want; do
+		mole_test_fake_command csrutil "printf '%s\n' 'System Integrity Protection status: $status_line' '' 'Configuration:' '	Apple Internal: disabled' '	Kext Signing: enabled'"
+		run env HOME="$HOME" "$PROJECT_ROOT/vole" --version
+		[ "$status" -eq 0 ] || return 1
+		[ "$(grep -A1 '^SIP: ' <<< "$output" | tr '\n' '|' | cut -d'|' -f1)" = "SIP: $want" ] || { echo "$output"; return 1; }
+		[[ "$output" == *"SIP: $want"$'\n'"Disk Free:"* ]] || { echo "$output"; return 1; }
+	done <<'EOF'
+enabled.|Enabled
+disabled.|Disabled
+unknown (Custom Configuration).|Custom
+enabled (Custom Configuration).|Custom
+something new|Unknown
+EOF
+}
+
+@test "an empty or root HOME stops Vole before it touches anything" {
+	local bad entry
+	for bad in "" / // relative; do
+		for entry in "vole clean --dry-run" "bin/clean.sh --dry-run" "bin/purge.sh --dry-run" \
+			"bin/optimize.sh --dry-run" "bin/uninstall.sh --list" "bin/installer.sh --dry-run"; do
+			# shellcheck disable=SC2086
+			run env HOME="$bad" MOLE_TEST_NO_AUTH=1 "$PROJECT_ROOT/"$entry
+			[ "$status" -eq 1 ] || { echo "HOME=$bad $entry: $status $output"; return 1; }
+			[[ "$output" == "HOME is not set to a home folder."* ]] || { echo "HOME=$bad $entry: $output"; return 1; }
+		done
+	done
+	run env -u HOME "$PROJECT_ROOT/vole" clean --dry-run
+	[ "$status" -eq 1 ] || return 1
+	[[ "$output" == "HOME is not set to a home folder."* ]]
 }
 
 @test "mole --version does not hang on slow Homebrew detection" {
@@ -933,6 +970,35 @@ EOF
 
 	run grep "pam_tid.so" "$pam_file"
 	[ "$status" -ne 0 ]
+}
+
+@test "touchid recognizes Intel laptops with a sensor and warns on the others" {
+	local pam_file="$HOME/pam_models" model known
+	printf 'auth       sufficient     pam_opendirectory.so\n' > "$pam_file"
+	mole_test_fake_command uname 'echo x86_64'
+	mole_test_fake_command bioutil 'echo "User configuration:"'
+	while read -r model known; do
+		mole_test_fake_command system_profiler "echo '      Model Identifier: $model'"
+		run env MOLE_TEST_MODE=1 MOLE_PAM_SUDO_FILE="$pam_file" "$PROJECT_ROOT/bin/touchid.sh" enable --dry-run
+		[ "$status" -eq 0 ] || { echo "$model: $output"; return 1; }
+		if [[ "$known" == yes ]]; then
+			[[ "$output" != *"may not support"* ]] || { echo "$model: $output"; return 1; }
+		else
+			[[ "$output" == *"may not support"* ]] || { echo "$model: $output"; return 1; }
+		fi
+	done <<'EOF'
+MacBookPro16,1 yes
+MacBookPro13,2 yes
+MacBookPro13,1 no
+MacBookPro11,4 no
+MacBookAir8,1 yes
+MacBookAir7,2 no
+iMac20,1 no
+EOF
+	# Newer bioutil wording.
+	mole_test_fake_command bioutil 'echo "Biometrics for unlock: 1"'
+	run env MOLE_TEST_MODE=1 MOLE_PAM_SUDO_FILE="$pam_file" "$PROJECT_ROOT/bin/touchid.sh" enable --dry-run
+	[[ "$output" != *"may not support"* ]] || { echo "$output"; return 1; }
 }
 
 @test "enable_touchid sets correct file permissions on pam file" {

@@ -882,7 +882,7 @@ func renderBatteryCard(batts []BatteryStatus, thermal ThermalStatus, probed bool
 		b := batts[0]
 		statusLower := strings.ToLower(b.Status)
 		percentText := fmt.Sprintf("%5.1f%%", b.Percent)
-		if b.Percent < 20 && statusLower != "charging" && statusLower != "charged" {
+		if b.Percent < 20 && !isPoweredByAC(statusLower) {
 			percentText = dangerStyle.Render(percentText)
 		}
 		lines = append(lines, fmt.Sprintf("Level  %s  %s", batteryProgressBar(b.Percent), percentText))
@@ -963,6 +963,7 @@ func renderBatteryCard(batts []BatteryStatus, thermal ThermalStatus, probed bool
 func isPoweredByAC(statusLower string) bool {
 	return statusLower == "charging" ||
 		statusLower == "charged" ||
+		statusLower == "finishing charge" ||
 		statusLower == "ac" ||
 		strings.Contains(statusLower, "ac attached")
 }
@@ -976,6 +977,8 @@ func formatBatteryStatus(status string) string {
 	switch lower {
 	case "ac":
 		return "AC"
+	case "ac attached":
+		return "AC attached"
 	case "charged":
 		return "Charged"
 	case "charging":

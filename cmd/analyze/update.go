@@ -517,15 +517,19 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cancelOverviewScans(removedPaths)
 				m.cancelBackgroundCacheWrites(removedPaths)
 				invalidateCacheAncestry(removedPaths)
-				if msg.err != nil {
+				alreadyGone := msg.err == nil && msg.count == 0
+				switch {
+				case msg.err != nil:
 					m.status = fmt.Sprintf("Moved %d items to Trash, some failed: %v", msg.count, msg.err)
-				} else {
+				case alreadyGone:
+					m.status = "Already gone; list updated"
+				default:
 					m.status = fmt.Sprintf("Moved %d items to Trash", msg.count)
 				}
 				if msg.logWarning != "" {
 					m.status += " · " + msg.logWarning
 				}
-				if msg.err != nil || msg.logWarning != "" {
+				if msg.err != nil || msg.logWarning != "" || alreadyGone {
 					m.deleteNotice = m.status
 				} else {
 					m.deleteNotice = ""
@@ -1563,6 +1567,10 @@ func (m model) enterSelectedDir() (tea.Model, tea.Cmd) {
 	}
 	selected := m.entries[m.selected]
 	if m.inOverviewMode() && selected.hiddenWhenEmpty() {
+		return m, nil
+	}
+	if name := filepath.Base(selected.Path); selected.IsDir && defaultSkipDirs[name] {
+		m.status = fmt.Sprintf("%s is not measured", name)
 		return m, nil
 	}
 	if selected.IsDir {
