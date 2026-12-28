@@ -160,9 +160,9 @@ func buildID(exePath string, engine *Engine) string {
 		exePath = resolved
 	}
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00%s\x00%s\x00", exePath, engine.Entry, engine.Version())
+	_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00", exePath, engine.Entry, engine.Version())
 	if info, err := os.Stat(exePath); err == nil {
-		fmt.Fprintf(h, "%d %d", info.Size(), info.ModTime().UnixNano())
+		_, _ = fmt.Fprintf(h, "%d %d", info.Size(), info.ModTime().UnixNano())
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

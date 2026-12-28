@@ -248,7 +248,7 @@ func TestSignalStopsJSONModeAndItsDu(t *testing.T) {
 	readPids := func() []int {
 		data, _ := os.ReadFile(pids)
 		var found []int
-		for _, field := range strings.Fields(string(data)) {
+		for field := range strings.FieldsSeq(string(data)) {
 			if pid, err := strconv.Atoi(field); err == nil {
 				found = append(found, pid)
 			}

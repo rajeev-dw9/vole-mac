@@ -362,7 +362,7 @@ func TestEngineCancelReachesATimedStep(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	var asked time.Time
 	go func() {
-		for i := 0; i < 100; i++ {
+		for range 100 {
 			if _, err := os.Stat(marker); err == nil {
 				break
 			}

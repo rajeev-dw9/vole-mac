@@ -40,7 +40,7 @@ trap 'rm -f -- "$list"; rm -rf -- "$stage"' EXIT
 mkdir "$stage/$name"
 (cd "$root" && tar -cf - --null -T "$list") | (cd "$stage/$name" && tar -xf -)
 # The archive must not record who built it; the two tars spell that differently.
-if tar --version 2> /dev/null | grep -q 'GNU tar'; then
+if [[ "$(tar --version 2> /dev/null)" == *"GNU tar"* ]]; then
     anonymous=(--owner=0 --group=0 --numeric-owner)
 else
     anonymous=(--uid 0 --gid 0 --uname '' --gname '')
