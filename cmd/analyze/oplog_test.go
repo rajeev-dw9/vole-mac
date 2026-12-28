@@ -38,7 +38,7 @@ func enableAnalyzeLogs(t *testing.T) (string, string) {
 	t.Setenv("HOME", home)
 	t.Setenv("MO_NO_OPLOG", "")
 	t.Setenv("MOLE_DELETE_LOG", "")
-	logDir := filepath.Join(home, "Library", "Logs", "mole")
+	logDir := filepath.Join(home, "Library", "Logs", "vole")
 	return filepath.Join(logDir, "operations.log"), filepath.Join(logDir, "deletions.log")
 }
 

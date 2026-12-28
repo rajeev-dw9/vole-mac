@@ -46,7 +46,7 @@ _mole_brew_probe() {
     fi
 
     HOMEBREW_NO_ENV_HINTS=1 run_with_timeout "$duration" \
-        /bin/bash --noprofile --norc -c 'brew "$@"' mole-brew-probe "$@"
+        /bin/bash --noprofile --norc -c 'brew "$@"' vole-brew-probe "$@"
 }
 
 # First line Homebrew printed when `brew list --cask` itself failed, so an

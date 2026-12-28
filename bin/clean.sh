@@ -8,7 +8,7 @@ set -euo pipefail
 # User state and installed tools must never run with inherited root privileges.
 # Individual maintenance operations request administrator access themselves.
 if [[ "$EUID" -eq 0 ]]; then
-    printf '%s\n' 'Run Mole without sudo; it requests administrator access when needed.' >&2
+    printf '%s\n' 'Run Vole without sudo; it requests administrator access when needed.' >&2
     exit 1
 fi
 
@@ -51,7 +51,7 @@ MOLE_USER_HOME="$(get_invoking_home)"
 
 load_mole_whitelist "$MOLE_USER_HOME" || exit 1
 
-CLEAN_PREVIEW_FINAL_FILE="$MOLE_USER_HOME/.config/mole/clean-list.txt"
+CLEAN_PREVIEW_FINAL_FILE="$MOLE_USER_HOME/.config/vole/clean-list.txt"
 CLEAN_PREVIEW_STAGING_FILE=""
 CLEAN_PREVIEW_LEDGER_FILE=""
 EXPORT_LIST_FILE="$CLEAN_PREVIEW_FINAL_FILE"
@@ -90,7 +90,7 @@ prepare_clean_preview_file() {
         ensure_mole_temp_root || return 1
         local root_temp_dir="$MOLE_RESOLVED_TMPDIR"
 
-        CLEAN_PREVIEW_STAGING_FILE=$(umask 077 && mktemp "$root_temp_dir/mole.clean-preview.XXXXXX") || return 1
+        CLEAN_PREVIEW_STAGING_FILE=$(umask 077 && mktemp "$root_temp_dir/vole.clean-preview.XXXXXX") || return 1
         [[ -f "$CLEAN_PREVIEW_STAGING_FILE" && ! -L "$CLEAN_PREVIEW_STAGING_FILE" && -O "$CLEAN_PREVIEW_STAGING_FILE" ]] || return 1
         MOLE_TEMP_FILES+=("$CLEAN_PREVIEW_STAGING_FILE")
         EXPORT_LIST_FILE="$CLEAN_PREVIEW_STAGING_FILE"
@@ -219,7 +219,7 @@ show_critical_disk_analyze_hint() {
     [[ $free_kb -lt $MOLE_DISK_CRITICAL_FREE_KB ]] || return 0
     local used_percent=$(((total_kb - free_kb) * 100 / total_kb))
     [[ $used_percent -ge $MOLE_DISK_CRITICAL_PERCENT ]] || return 0
-    printf '\n%s\n' "${YELLOW}${ICON_REVIEW}${NC} Disk still ${used_percent}% full, run ${GRAY}mo analyze${NC} to see the biggest folders"
+    printf '\n%s\n' "${YELLOW}${ICON_REVIEW}${NC} Disk still ${used_percent}% full, run ${GRAY}vole analyze${NC} to see the biggest folders"
 }
 
 # shellcheck disable=SC2329
@@ -502,11 +502,11 @@ emit_deduplicated_dry_run_ledger() {
 
 write_clean_preview_header() {
     cat > "$EXPORT_LIST_FILE" << EOF
-# Mole Cleanup Preview - $(date '+%Y-%m-%d %H:%M:%S')
+# Vole Cleanup Preview - $(date '+%Y-%m-%d %H:%M:%S')
 #
 # How to protect files:
-# 1. Run mo clean --whitelist and press Enter to save your selections
-# 2. Append paths below to ~/.config/mole/whitelist, one per line
+# 1. Run vole clean --whitelist and press Enter to save your selections
+# 2. Append paths below to ~/.config/vole/whitelist, one per line
 # A saved file replaces optional defaults; built-in safety protections still apply.
 #
 # Example:
@@ -1693,7 +1693,7 @@ _clean_write_refusal() {
 # when the system refused the write.
 _clean_write_check() {
     local output="" path=""
-    if ! output=$(LC_ALL=C mktemp -d "$1/.mole-write-check.XXXXXX" 2>&1); then
+    if ! output=$(LC_ALL=C mktemp -d "$1/.vole-write-check.XXXXXX" 2>&1); then
         _clean_write_refusal "${output##*$'\n'}"
         return
     fi
@@ -1732,9 +1732,9 @@ refuse_cleanup_without_write_access() {
     done
     [[ -n "$refused_target" ]] || return 0
 
-    printf 'mo clean cannot remove files from this shell: writing to %s was refused (%s).\n' "$(mole_tilde_path "$refused_target")" "$refused_reason" >&2
+    printf 'vole clean cannot remove files from this shell: writing to %s was refused (%s).\n' "$(mole_tilde_path "$refused_target")" "$refused_reason" >&2
     printf 'Nothing was removed.' >&2
-    [[ "$refused_reason" == "Read-only file system" ]] || printf ' If this shell runs in a sandbox, run mo clean in your own terminal.' >&2
+    [[ "$refused_reason" == "Read-only file system" ]] || printf ' If this shell runs in a sandbox, run vole clean in your own terminal.' >&2
     printf '\n' >&2
     return 1
 }
@@ -1800,7 +1800,7 @@ start_cleanup() {
             echo ""
         else
             SYSTEM_CLEAN=false
-            echo -e "${GRAY}${ICON_WARNING} System caches need sudo, run ${NC}sudo -v && mo clean --dry-run${GRAY} for full preview${NC}"
+            echo -e "${GRAY}${ICON_WARNING} System caches need sudo, run ${NC}sudo -v && vole clean --dry-run${GRAY} for full preview${NC}"
             echo ""
         fi
         return
@@ -2435,18 +2435,18 @@ main() {
                 exit 0
                 ;;
             "--select" | "--categories" | "--exclude")
-                echo "mo clean $1 was removed in this release." >&2
-                echo "Use 'mo clean --dry-run' to preview cleanup and 'mo clean --whitelist' to protect paths." >&2
+                echo "vole clean $1 was removed in this release." >&2
+                echo "Use 'vole clean --dry-run' to preview cleanup and 'vole clean --whitelist' to protect paths." >&2
                 exit 1
                 ;;
             -*)
-                echo "Unknown option for mo clean: $1" >&2
-                echo "Run 'mo clean --help' for usage." >&2
+                echo "Unknown option for vole clean: $1" >&2
+                echo "Run 'vole clean --help' for usage." >&2
                 exit 1
                 ;;
             *)
-                echo "Unexpected argument for mo clean: $1" >&2
-                echo "Run 'mo clean --help' for usage." >&2
+                echo "Unexpected argument for vole clean: $1" >&2
+                echo "Run 'vole clean --help' for usage." >&2
                 exit 1
                 ;;
         esac

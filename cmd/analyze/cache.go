@@ -398,7 +398,7 @@ func loadOverviewCachedMeasurement(path string) (int64, scanState, error) {
 // moleCacheRoot is the single definition of the shared cache location; both
 // accessors below build on it so the layout is stated once.
 func moleCacheRoot(home string) string {
-	return filepath.Join(home, ".cache", "mole")
+	return filepath.Join(home, ".cache", "vole")
 }
 
 // getMoleCacheRoot is the shared `~/.cache/mole` directory. The shell side

@@ -36,7 +36,7 @@ func scanPaths() []string {
 // usageText is the help every other Mole subcommand prints by hand. The Go flag
 // package would otherwise render "Usage of /usr/local/bin/analyze-go:", naming a
 // bundled binary the user never typed, so the text is written out here instead.
-const usageText = `Usage: mo analyze [OPTIONS] [PATH...]
+const usageText = `Usage: vole analyze [OPTIONS] [PATH...]
 
 Explore disk usage. Without PATH, scans a machine-wide overview.
 
@@ -45,10 +45,10 @@ Options:
   -h, --help      Show this help message
 
 Examples:
-  mo analyze                     Machine-wide overview
-  mo analyze ~/Library           Scan one directory
-  mo analyze --json /Volumes     Machine-readable output
-  mo analyze --json ~/A ~/B      Scan multiple directories as JSONL
+  vole analyze                     Machine-wide overview
+  vole analyze ~/Library           Scan one directory
+  vole analyze --json /Volumes     Machine-readable output
+  vole analyze --json ~/A ~/B      Scan multiple directories as JSONL
 `
 
 // parseArgs applies Mole's CLI conventions to the flag package: help goes to
@@ -56,7 +56,7 @@ Examples:
 // every bash subcommand does, rather than the flag package's stderr-and-2.
 // It returns the exit code and whether main should keep running.
 func parseArgs(args []string, stdout, stderr io.Writer) (int, bool) {
-	flag.CommandLine.Init("mo analyze", flag.ContinueOnError)
+	flag.CommandLine.Init("vole analyze", flag.ContinueOnError)
 	// Parse must not print: this function decides which stream each message
 	// belongs on, and the default handler writes usage to stderr for both.
 	flag.CommandLine.SetOutput(io.Discard)
@@ -69,7 +69,7 @@ func parseArgs(args []string, stdout, stderr io.Writer) (int, bool) {
 		return 0, false
 	case err != nil:
 		_, _ = fmt.Fprintln(stderr, err)
-		_, _ = fmt.Fprintln(stderr, "Use 'mo analyze --help' for usage information")
+		_, _ = fmt.Fprintln(stderr, "Use 'vole analyze --help' for usage information")
 		return 1, false
 	}
 	parsedPaths = paths
@@ -158,7 +158,7 @@ func resolveScanTargets(envPath string, args []string, isJSON bool) ([]string, b
 	}
 
 	if !isJSON {
-		return nil, false, errors.New("multiple paths are only supported with --json\nUse 'mo analyze --help' for usage information")
+		return nil, false, errors.New("multiple paths are only supported with --json\nUse 'vole analyze --help' for usage information")
 	}
 
 	targets := make([]string, 0, len(args))

@@ -11,7 +11,8 @@ for Claude Code and Codex alike. So:
 - a rule over TARGET may not grow past the ceiling recorded below, which only ever moves down;
 - AGENTS.md may not grow past its ceiling;
 - a ceiling whose file is gone fails, so the table cannot go stale;
-- every `paths:` glob of a rule matches at least one tracked file, or the rule is never injected;
+- every `paths:` glob of a rule matches at least one tracked file, or the rule is never injected
+  (globs for files this fork removed are listed in REMOVED_IN_FORK, which may only shrink);
 - every .agents/skills entry is a symlink that resolves, or Codex loses that skill.
 
 A new fact goes first into a test or gate, then into a .claude/references file behind a one-line trigger
@@ -32,6 +33,25 @@ HARD_CAP = 140_000
 TARGET = 60_000
 CEILINGS = {
     "AGENTS.md": 29_679,
+}
+# Vole keeps .claude/rules as upstream wrote them. These `paths:` globs name
+# files the fork removed or renamed (the `mole` entry script is `vole`, and the
+# installer, self-update, Nix, skill and translated README files are gone). A
+# listed glob that matches a tracked file again fails, so the list only shrinks.
+REMOVED_IN_FORK: set[str] = {
+    ".agents/plugins/**",
+    ".claude-plugin/**",
+    ".github/ISSUE_TEMPLATE/**",
+    "gemini-extension.json",
+    "install.sh",
+    "lib/manage/update.sh",
+    "llms.txt",
+    "mo",
+    "mole",
+    "plugins/**",
+    "skills/**",
+    "tests/install_checksum.bats",
+    "tests/update.bats",
 }
 
 
@@ -92,6 +112,7 @@ def main() -> int:
             failures.append(f"{rel}: has a ceiling but no file; drop the entry")
 
     tracked = tracked_files()
+    seen_removed: set[str] = set()
     if tracked is None:
         failures.append("git ls-files failed; cannot check that rule paths match tracked files")
     else:
@@ -102,8 +123,15 @@ def main() -> int:
                 failures.append(f"{rel}: no paths: frontmatter, so Claude Code never injects it")
             for pattern in globs:
                 regex = glob_regex(pattern)
-                if not any(regex.match(name) for name in tracked):
+                matched = any(regex.match(name) for name in tracked)
+                if pattern in REMOVED_IN_FORK:
+                    seen_removed.add(pattern)
+                    if matched:
+                        failures.append(f"{rel}: paths glob {pattern!r} is listed as removed but matches a tracked file; drop the entry")
+                elif not matched:
                     failures.append(f"{rel}: paths glob {pattern!r} matches no tracked file")
+        for pattern in sorted(REMOVED_IN_FORK - seen_removed):
+            failures.append(f"REMOVED_IN_FORK: {pattern!r} is in no rule's paths; drop the entry")
 
     skills = ROOT / ".agents" / "skills"
     if skills.is_dir():

@@ -5,7 +5,7 @@ set -euo pipefail
 readonly ORPHAN_AGE_THRESHOLD=${MOLE_ORPHAN_AGE_DAYS:-30}
 readonly CLAUDE_VM_ORPHAN_AGE_THRESHOLD=7
 readonly ORPHAN_AGE_WALK_BUDGET_SEC=60
-readonly INSTALLED_APPS_CACHE_COMPLETE_MARKER="# mole-installed-apps-cache:v3:complete"
+readonly INSTALLED_APPS_CACHE_COMPLETE_MARKER="# vole-installed-apps-cache:v3:complete"
 # Args: $1=target_dir, $2=label, optional $3=scan stderr file, $4...=find exclusions
 clean_ds_store_tree() {
     local target="$1"
@@ -527,7 +527,7 @@ scan_installed_apps() {
     MOLE_APP_SCAN_FAILURE_DETAIL=""
     # Cache installed app scans briefly. Only a current-schema file with the
     # completeness footer can authorize orphan decisions.
-    local cache_file="$HOME/.cache/mole/installed_apps_cache"
+    local cache_file="$HOME/.cache/vole/installed_apps_cache"
     local cache_age_seconds=300 # 5 minutes
     if [[ -f "$cache_file" ]]; then
         local cache_mtime=""

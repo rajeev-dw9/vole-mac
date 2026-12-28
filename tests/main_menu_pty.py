@@ -18,7 +18,7 @@ root = Path(__file__).resolve().parents[1]
 
 
 def check_exit(key):
-    with tempfile.TemporaryDirectory(prefix="mole-menu-") as home:
+    with tempfile.TemporaryDirectory(prefix="vole-menu-") as home:
         master, slave = pty.openpty()
         original = termios.tcgetattr(slave)
         env = dict(os.environ, HOME=home, TERM="xterm-256color",
@@ -29,7 +29,7 @@ def check_exit(key):
             os.setsid()
             fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
-        child_script = 'source "$TEST_ROOT/mole"; interactive_main_menu'
+        child_script = 'source "$TEST_ROOT/vole"; interactive_main_menu'
         # Keep the controlling terminal alive after Bash exits so Darwin still
         # allows tcgetattr. The keeper must survive the same foreground Ctrl-C.
         keeper = (
@@ -105,11 +105,11 @@ def notice_diagnostics(process, home, parent_signal, repeat_signal, keys, wait_m
 
 
 def check_notice(script, expected_status=0, wait_marker=None, keys=b'', required=(), forbidden=(), parent_signal=None, repeat_signal=None, block_term=False):
-    with tempfile.TemporaryDirectory(prefix="mole-update-terminal-") as home:
+    with tempfile.TemporaryDirectory(prefix="vole-update-terminal-") as home:
         master, slave = pty.openpty()
         env = dict(os.environ, HOME=home, TERM="xterm-256color", TEST_ROOT=str(root),
                    MOLE_TEST_MODE="1", MOLE_SKIP_MAIN="1", MOLE_TEST_NO_AUTH="1")
-        child = 'source "$TEST_ROOT/mole"; mkdir -p "$HOME/.cache/mole"; ' + script
+        child = 'source "$TEST_ROOT/vole"; mkdir -p "$HOME/.cache/vole"; ' + script
         inherited_mask = 'signal.pthread_sigmask(signal.SIG_BLOCK,{signal.SIGTERM}); ' if block_term else ''
         keeper = ('import subprocess,time,signal; signal.signal(signal.SIGINT,lambda *a:None); '
                   + inherited_mask
@@ -163,20 +163,7 @@ def check_notice(script, expected_status=0, wait_marker=None, keys=b'', required
             os.close(master)
 
 
-# Use the actual asynchronous checker and actual key reader: no keypress should
-# be needed before the delayed network result becomes visible.
-check_notice('''
-VERSION=1.0.0
-get_install_channel(){ echo stable; }
-is_homebrew_install(){ return 1; }
-get_latest_version_from_github(){ sleep 1; echo 9.8.7; }
-check_for_updates
-interactive_main_menu
-''', wait_marker=b'Update 9.8.7 available', keys=b'q', required=(b'U Update',))
-print('PASS: idle menu refreshes a delayed update without a keypress')
-
 setup = '''
-check_for_updates(){ echo CHECK_CALLED; printf 'Update 9.8.7 available, run mo update' > "$HOME/.cache/mole/update_message"; }
 SCRIPT_DIR="$HOME/commands"
 mkdir -p "$SCRIPT_DIR/bin"
 '''
@@ -214,10 +201,11 @@ printf '#!/bin/bash\\nprintf "COMMAND_DONE\\\\n"\\nexit 7\\n' > "$SCRIPT_DIR/bin
 chmod +x "$SCRIPT_DIR/bin/{command}.sh"
 main {command}
 '''
-    output = check_notice(script, expected_status=7,
-                          required=(b'CHECK_CALLED', b'COMMAND_DONE', b'Update 9.8.7 available'))
-    assert output.index(b'COMMAND_DONE') < output.index(b'Update 9.8.7 available'), output
-print('PASS: all seven interactive subcommands retain their status and show the notice after completion')
+    # Vole has no update notice: the command's own output and status are all
+    # that may appear (CHECK_CALLED and the notice stay forbidden below too).
+    check_notice(script, expected_status=7, required=(b'COMMAND_DONE',),
+                 forbidden=(b'CHECK_CALLED', b'Update 9.8.7'))
+print('PASS: all seven interactive subcommands retain their status')
 
 for flag in ['--json', '-json', '--json=true', '-json=true', '--ndjson', '--watch', '-watch', '--watch=true',
              '-watch=true', '--help', '-h', '--version', '-V', '--list', '--list=x']:

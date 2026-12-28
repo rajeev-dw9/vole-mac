@@ -67,8 +67,8 @@ EOF
 set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/apps.sh"
-mkdir -p "$HOME/.cache/mole"
-printf '%s\n%s\n' "com.example.App" "$INSTALLED_APPS_CACHE_COMPLETE_MARKER" > "$HOME/.cache/mole/installed_apps_cache"
+mkdir -p "$HOME/.cache/vole"
+printf '%s\n%s\n' "com.example.App" "$INSTALLED_APPS_CACHE_COMPLETE_MARKER" > "$HOME/.cache/vole/installed_apps_cache"
 get_file_mtime() { date +%s; }
 debug_log() { :; }
 create_temp_dir() { echo "UNEXPECTED_SCAN"; return 1; }
@@ -79,7 +79,7 @@ EOF
     [ "$status" -eq 0 ]
     [[ "$output" == "com.example.App" ]] || return 1
     [[ "$output" != *"UNEXPECTED_SCAN"* ]] || return 1
-    [[ "$output" != *"mole-installed-apps-cache"* ]]
+    [[ "$output" != *"vole-installed-apps-cache"* ]]
 }
 
 @test "scan_installed_apps fails closed when a complete cache cannot reach scan output" {
@@ -88,8 +88,8 @@ set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/apps.sh"
 
-mkdir -p "$HOME/.cache/mole" "$HOME/installed-output"
-printf '%s\n%s\n' "com.example.App" "$INSTALLED_APPS_CACHE_COMPLETE_MARKER" > "$HOME/.cache/mole/installed_apps_cache"
+mkdir -p "$HOME/.cache/vole" "$HOME/installed-output"
+printf '%s\n%s\n' "com.example.App" "$INSTALLED_APPS_CACHE_COMPLETE_MARKER" > "$HOME/.cache/vole/installed_apps_cache"
 get_file_mtime() { date +%s; }
 debug_log() { :; }
 scan_status=0
@@ -106,8 +106,8 @@ set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/apps.sh"
 
-mkdir -p "$HOME/.cache/mole" "$HOME/Applications/Present.app/Contents"
-printf '%s\n%s\n' "com.example.Missing" "# mole-installed-apps-cache:v2:complete" > "$HOME/.cache/mole/installed_apps_cache"
+mkdir -p "$HOME/.cache/vole" "$HOME/Applications/Present.app/Contents"
+printf '%s\n%s\n' "com.example.Missing" "# vole-installed-apps-cache:v2:complete" > "$HOME/.cache/vole/installed_apps_cache"
 cat > "$HOME/Applications/Present.app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -136,8 +136,8 @@ set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/apps.sh"
 
-mkdir -p "$HOME/.cache/mole" "$HOME/Applications/FuturePresent.app/Contents"
-printf '%s\n%s\n' "com.example.FutureStale" "$INSTALLED_APPS_CACHE_COMPLETE_MARKER" > "$HOME/.cache/mole/installed_apps_cache"
+mkdir -p "$HOME/.cache/vole" "$HOME/Applications/FuturePresent.app/Contents"
+printf '%s\n%s\n' "com.example.FutureStale" "$INSTALLED_APPS_CACHE_COMPLETE_MARKER" > "$HOME/.cache/vole/installed_apps_cache"
 cat > "$HOME/Applications/FuturePresent.app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -166,8 +166,8 @@ set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/apps.sh"
 
-mkdir -p "$HOME/.cache/mole" "$HOME/Applications/StagePresent.app/Contents"
-printf '%s\n%s\n' "com.example.PartialStage" "$INSTALLED_APPS_CACHE_COMPLETE_MARKER" > "$HOME/.cache/mole/installed_apps_cache.tmp.interrupted"
+mkdir -p "$HOME/.cache/vole" "$HOME/Applications/StagePresent.app/Contents"
+printf '%s\n%s\n' "com.example.PartialStage" "$INSTALLED_APPS_CACHE_COMPLETE_MARKER" > "$HOME/.cache/vole/installed_apps_cache.tmp.interrupted"
 cat > "$HOME/Applications/StagePresent.app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -195,7 +195,7 @@ set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/apps.sh"
 
-cache_file="$HOME/.cache/mole/installed_apps_cache"
+cache_file="$HOME/.cache/vole/installed_apps_cache"
 mkdir -p "$(dirname "$cache_file")" "$HOME/Applications/CurrentScan.app/Contents"
 printf '%s\n%s\n' "com.example.Previous" "$INSTALLED_APPS_CACHE_COMPLETE_MARKER" > "$cache_file"
 cat > "$HOME/Applications/CurrentScan.app/Contents/Info.plist" <<'PLIST'
@@ -233,7 +233,7 @@ source "$PROJECT_ROOT/lib/clean/apps.sh"
 
 # HOME is shared across tests in this file; drop any cache a prior test wrote
 # so this one exercises a real scan rather than reading a stale cache.
-rm -f "$HOME/.cache/mole/installed_apps_cache"
+rm -f "$HOME/.cache/vole/installed_apps_cache"
 
 # A plist that cannot be parsed at all. This is the case that has to fail
 # closed: the app may well have a CFBundleIdentifier that simply could not be
@@ -261,7 +261,7 @@ debug_log() { :; }
 scan_status=0
 scan_installed_apps "$HOME/installed.txt" || scan_status=$?
 [[ $scan_status -ne 0 ]] || exit 1
-[[ ! -e "$HOME/.cache/mole/installed_apps_cache" ]] || exit 1
+[[ ! -e "$HOME/.cache/vole/installed_apps_cache" ]] || exit 1
 printf 'APP_METADATA_FAILURE_CLOSED\n'
 EOF
 
@@ -309,7 +309,7 @@ debug_log() { :; }
 scan_status=0
 scan_installed_apps "$HOME/installed.txt" || scan_status=$?
 [[ $scan_status -ne 0 ]] || exit 1
-[[ ! -e "$HOME/.cache/mole/installed_apps_cache" ]] || exit 1
+[[ ! -e "$HOME/.cache/vole/installed_apps_cache" ]] || exit 1
 printf 'AUXILIARY_PROBE_FAILURE_CLOSED\n'
 EOF
 
@@ -318,7 +318,7 @@ EOF
 }
 
 @test "scan_installed_apps keeps find traversal options before predicates" {
-    rm -f "$HOME/.cache/mole/installed_apps_cache"
+    rm -f "$HOME/.cache/vole/installed_apps_cache"
     run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_MODE=1 /bin/bash --noprofile --norc <<'EOF'
 set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
@@ -496,7 +496,7 @@ _assert_launch_agent_claims() {
         com.example.firmdocuments com.example.lowerdocuments com.example.upperhome
 
     _write_launch_agent_fixture com.example.slashhome "$agent_home/Documents/gone/agent"
-    rm -f "$agent_home/.cache/mole/installed_apps_cache"
+    rm -f "$agent_home/.cache/vole/installed_apps_cache"
     _scan_launch_agent_claims "$agent_home/"
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     _assert_launch_agent_claims "$output" keep com.example.slashhome
@@ -520,7 +520,7 @@ _assert_launch_agent_claims() {
     _assert_launch_agent_claims "$output" keep com.example.listless
 
     # A stat probe that times out (a stale NFS or autofs path) keeps the claim.
-    rm -f "$agent_home/.cache/mole/installed_apps_cache"
+    rm -f "$agent_home/.cache/vole/installed_apps_cache"
     _write_launch_agent_fixture com.example.slowprobe "$agent_home/slow/gone/agent"
     cat > "$agent_home/preamble.sh" <<'SH'
 run_with_timeout() {
@@ -538,7 +538,7 @@ SH
         ! sandbox-exec -p '(version 1)(allow default)' /usr/bin/true 2> /dev/null; then
         skip "sandbox-exec unavailable"
     fi
-    rm -f "$agent_home/.cache/mole/installed_apps_cache"
+    rm -f "$agent_home/.cache/vole/installed_apps_cache"
     _write_launch_agent_fixture com.example.denied "$agent_home/Library/Mail/V10/agent"
     printf '(version 1)\n(allow default)\n(deny file-read-metadata file-read-data (subpath "%s"))\n' \
         "$agent_home/Library/Mail/V10" > "$agent_home/deny.sb"
@@ -583,7 +583,7 @@ SH
     _assert_launch_agent_claims "$output" keep com.example.fstabdisk com.example.fstabspace \
         com.example.masterpoint com.example.directmap
 
-    rm -f "$agent_home/.cache/mole/installed_apps_cache"
+    rm -f "$agent_home/.cache/vole/installed_apps_cache"
     chmod 000 "$etc/auto_direct"
     _scan_launch_agent_claims "$agent_home" MOLE_TEST_PREAMBLE="$agent_home/preamble.sh"
     chmod 644 "$etc/auto_direct"
@@ -688,7 +688,7 @@ SH
     _assert_launch_agent_claims "$output" keep com.example.multiline com.example.envsplit
 
     # A zero budget judges nothing, so even the dead control keeps its claim.
-    rm -f "$agent_home/.cache/mole/installed_apps_cache"
+    rm -f "$agent_home/.cache/vole/installed_apps_cache"
     _scan_launch_agent_claims "$agent_home" MOLE_TIMEOUT_MEDIUM_PROBE_SEC=0
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     _assert_launch_agent_claims "$output" keep com.example.control
@@ -744,7 +744,7 @@ EOF
     mkdir -p "$agent_home/Library/LaunchAgents" "$agent_home/locked/inner"
 
     local AGENT_DIR="$agent_home/Library/LaunchAgents"
-    _write_launch_agent_fixture com.example.bare "mole-test-no-such-tool"
+    _write_launch_agent_fixture com.example.bare "vole-test-no-such-tool"
     _write_launch_agent_fixture com.example.relative "" "bin/agent"
     _write_launch_agent_fixture com.example.volumes "/Volumes/MoleTestNoSuchDisk-$$/bin/agent"
     _write_launch_agent_fixture com.example.inline "" /bin/zsh -lc "$agent_home/gone.sh"
@@ -787,7 +787,7 @@ set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/apps.sh"
 
-rm -f "$HOME/.cache/mole/installed_apps_cache"
+rm -f "$HOME/.cache/vole/installed_apps_cache"
 stub_dir="$HOME/stub-bin-aggregation"
 mkdir -p "$stub_dir" "$HOME/Applications"
 cat > "$stub_dir/find" <<'SH'
@@ -835,13 +835,13 @@ EOF
     run env HOME="$scan_home" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_MODE=1 /bin/bash --noprofile --norc <<'EOF'
 set -euo pipefail
 
-mkdir -p "$HOME/mole-tmp"
-export TMPDIR="$HOME/mole-tmp"
+mkdir -p "$HOME/vole-tmp"
+export TMPDIR="$HOME/vole-tmp"
 
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/apps.sh"
 
-rm -f "$HOME/.cache/mole/installed_apps_cache"
+rm -f "$HOME/.cache/vole/installed_apps_cache"
 
 stub_dir="$HOME/stub-bin-registry"
 mkdir -p "$stub_dir"
@@ -939,7 +939,7 @@ mkdir -p "$HOME/Applications/LiveApp.app" \
     "$HOME/Applications/Partial.app/Contents" \
     "$HOME/Library/Caches/com.example.LiveApp"
 touch -t "$(/bin/date -v-31d +%Y%m%d%H%M.%S)" "$HOME/Library/Caches/com.example.LiveApp"
-rm -f "$HOME/.cache/mole/installed_apps_cache"
+rm -f "$HOME/.cache/vole/installed_apps_cache"
 
 cat > "$HOME/Applications/Partial.app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -988,7 +988,7 @@ set -e
 
 [[ $rc -eq 0 ]] || exit 1
 [[ ! -e "$HOME/safe-clean-called" ]] || exit 1
-[[ ! -e "$HOME/.cache/mole/installed_apps_cache" ]] || exit 1
+[[ ! -e "$HOME/.cache/vole/installed_apps_cache" ]] || exit 1
 printf 'APP_DIRECTORY_SCAN_FAILURE_CLOSED\n'
 EOF
 
@@ -1010,7 +1010,7 @@ source "$PROJECT_ROOT/lib/clean/apps.sh"
 mkdir -p "$HOME/Applications/Broken.app/Contents" \
     "$HOME/Library/Caches/com.example.LiveApp"
 touch -t "$(/bin/date -v-31d +%Y%m%d%H%M.%S)" "$HOME/Library/Caches/com.example.LiveApp"
-rm -f "$HOME/.cache/mole/installed_apps_cache"
+rm -f "$HOME/.cache/vole/installed_apps_cache"
 
 stub_dir="$HOME/stub-bin-errexit-scan"
 mkdir -p "$stub_dir"
@@ -4944,7 +4944,7 @@ set +e
 # Keep this policy probe independent of the checkout location. A detached
 # worktree commonly lives below /private/var/folders, whose children are
 # intentionally accepted as disposable temp data before app protection runs.
-stub="/Users/mole-clean-apps-fixture-$$/Library/Containers/com.macpaw.CleanMyMac-mas"
+stub="/Users/vole-clean-apps-fixture-$$/Library/Containers/com.macpaw.CleanMyMac-mas"
 plist="$stub/.com.apple.containermanagerd.metadata.plist"
 
 validate_path_for_deletion "$stub" > /dev/null 2>&1
@@ -5161,7 +5161,7 @@ EOF
 set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/apps.sh"
-rm -f "$HOME/.cache/mole/installed_apps_cache"
+rm -f "$HOME/.cache/vole/installed_apps_cache"
 
 apps="$HOME/Applications"
 rm -rf "$apps"; mkdir -p "$apps/Good.app/Contents" "$apps/Wrapped.app/Wrapper/Inner.app" "$apps/NoId.app/Contents"
@@ -5183,7 +5183,7 @@ grep -Fxq "com.example.wrapped" "$HOME/installed.txt" || { echo "MISSING_WRAPPED
 
 # A plist that cannot be parsed still fails the scan closed.
 printf 'not a plist' > "$apps/NoId.app/Contents/Info.plist"
-rm -f "$HOME/.cache/mole/installed_apps_cache"
+rm -f "$HOME/.cache/vole/installed_apps_cache"
 if scan_installed_apps "$HOME/installed2.txt"; then
 	echo "CORRUPT_NOT_FAILED"; exit 1
 fi
@@ -5199,7 +5199,7 @@ EOF
 set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/apps.sh"
-rm -f "$HOME/.cache/mole/installed_apps_cache"
+rm -f "$HOME/.cache/vole/installed_apps_cache"
 
 apps="$HOME/Applications"
 rm -rf "$apps"
@@ -5235,7 +5235,7 @@ EOF
 set -uo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/apps.sh"
-rm -f "$HOME/.cache/mole/installed_apps_cache"
+rm -f "$HOME/.cache/vole/installed_apps_cache"
 apps="$HOME/Applications"
 bundle="$HOME/Library/Containers/io.playcover.PlayCover/Applications/com.example.game.app"
 rm -rf "$apps" "$HOME/Library/Containers/io.playcover.PlayCover"
@@ -5254,7 +5254,7 @@ grep -Fxq "com.example.game" "$HOME/installed.txt" || { echo "MISSING_GAME"; exi
 # A flat directory outside the PlayCover launcher folder is not that alias.
 mkdir -p "$apps/Lookalike.app"
 printf "$plist" com.example.lookalike > "$apps/Lookalike.app/Info.plist"
-rm -f "$HOME/.cache/mole/installed_apps_cache"
+rm -f "$HOME/.cache/vole/installed_apps_cache"
 if scan_installed_apps "$HOME/installed2.txt"; then
 	echo "LOOKALIKE_NOT_FAILED"; exit 1
 fi
@@ -5288,7 +5288,7 @@ find() {
     esac
 }
 expect_scan_failure() {
-    rm -f "$HOME/.cache/mole/installed_apps_cache"
+    rm -f "$HOME/.cache/vole/installed_apps_cache"
     if scan_installed_apps "$HOME/$1.txt"; then
         echo "NOT_FAILED_$1"
         exit 1
@@ -5336,7 +5336,7 @@ EOF
 set -uo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/apps.sh"
-rm -f "$HOME/.cache/mole/installed_apps_cache"
+rm -f "$HOME/.cache/vole/installed_apps_cache"
 apps="$HOME/Applications"
 rm -rf "$apps"
 mkdir -p "$apps/Good.app/Contents" "$apps/AudioCopy.app"
@@ -5360,7 +5360,7 @@ EOF
 set -uo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/apps.sh"
-rm -f "$HOME/.cache/mole/installed_apps_cache"
+rm -f "$HOME/.cache/vole/installed_apps_cache"
 apps="$HOME/Applications"
 rm -rf "$apps"
 mkdir -p "$apps/Good.app/Contents" "$apps/Mystery.app/Contents"
@@ -5475,7 +5475,7 @@ EOF
 }
 
 @test "installed app bundle scan batches Info.plist reads and preserves fail-closed fallback" {
-    rm -rf "${HOME:?}/Applications" "${HOME:?}/.cache/mole"
+    rm -rf "${HOME:?}/Applications" "${HOME:?}/.cache/vole"
     mkdir -p "$HOME/Applications/Alpha.app/Contents" \
         "$HOME/Applications/Beta.app/Contents" \
         "$HOME/Applications/NoId.app/Contents"
@@ -5508,7 +5508,7 @@ EOF
     grep -q "^BATCH:" "$batch_calls_log"
 
     # Corrupt plist must still fail a cold scan closed.
-    rm -rf "${HOME:?}/.cache/mole"
+    rm -rf "${HOME:?}/.cache/vole"
     mkdir -p "$HOME/Applications/Broken.app/Contents"
     printf 'not a valid plist' > "$HOME/Applications/Broken.app/Contents/Info.plist"
     run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" INSTALLED_OUT="$installed_out" \

@@ -3423,7 +3423,7 @@ clean_dev_mobile
 EOF
     [ "$status" -eq 143 ] || { printf '%s\n' "$output"; return 1; }
     [[ "$(cat "$fixture_home/simctl.trace")" == $'delete succeeded\nrecount interrupted' ]] || return 1
-    local op_log="$fixture_home/Library/Logs/mole/operations.log"
+    local op_log="$fixture_home/Library/Logs/vole/operations.log"
     [ -f "$op_log" ] || return 1
     [ "$(grep -Fc 'REMOVED simctl delete unavailable (owner command)' "$op_log")" -eq 1 ]
 }
@@ -3708,7 +3708,7 @@ seams = [
     "MOLE_BRAVE_APP_PATHS",
     "MOLE_EXTERNAL_VOLUMES_ROOT",
 ]
-files = [root / "mole"] + sorted((root / "lib").rglob("*.sh")) + sorted((root / "bin").rglob("*.sh"))
+files = [root / "vole"] + sorted((root / "lib").rglob("*.sh")) + sorted((root / "bin").rglob("*.sh"))
 guarded = {s: 0 for s in seams}
 bad = []
 for path in files:

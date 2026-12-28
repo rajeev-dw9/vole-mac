@@ -8,11 +8,15 @@ says why and what each layer means). A row fails when its ID repeats, its
 Reported cell is not a date, its Fixed commit is missing or does not resolve,
 its Introduced commit is neither `unknown` nor a commit, its layer is not one
 of LAYERS, or a backticked catcher is defined nowhere: not a Bats test name,
-a Go Test function, a Python test function or a file in this repository.
+a Go Test function, a Python test function or a file in this repository
+(REMOVED_WITH_FEATURE names the upstream catchers this fork removed with
+their feature).
 
 In a shallow clone (the Check and Validation workflows check out one commit)
 the commits cannot be resolved and are only shape-checked, which the output
-says; the Security Checks job checks out full history and resolves them.
+says; the Security Checks job checks out full history and resolves them. The
+same holds for a repository that does not contain the upstream fork point
+(FORK_POINT), since the ledger's commits are upstream history.
 """
 
 from __future__ import annotations
@@ -32,6 +36,39 @@ BATS_TEST = re.compile(r"""^\s*@test\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')\s*\{"""
 GO_TEST = re.compile(r"^func\s+(Test[A-Za-z0-9_]*)\s*\(", re.MULTILINE)
 PY_TEST = re.compile(r"^\s*def\s+(test_[A-Za-z0-9_]*)\s*\(", re.MULTILINE)
 SKIP_PARTS = {".git", "node_modules"}
+# The upstream commit Vole was forked from. The ledger's commits are upstream
+# history; a Vole repository started as a fresh `git init` of this tree does
+# not hold them, and then they can only be shape-checked, like a shallow clone.
+FORK_POINT = "7c67ea2be65d0fa8be63fe0880a093ddb6001323"
+# Vole removed upstream's installer, self-update, Homebrew plumbing, Nix
+# package and Raycast launchers together with their tests. The upstream ledger
+# rows that name those tests are kept as history; their catchers are listed
+# here by name so every other row is still held to a defined test. A listed
+# name that is defined again, or that no row cites any more, fails, so the
+# list can only shrink.
+REMOVED_WITH_FEATURE = frozenset(
+    {
+        "Ctrl-C in a terminal stops a Homebrew update that holds the terminal (#2121)",
+        "Ctrl-C stops a Homebrew update at once even with a timeout binary installed (#2121)",
+        "Homebrew update reads already installed from an upgrade output larger than a pipe buffer",
+        "Raycast runs the command before activating Terminal on cold start (#2543)",
+        "background update lookup waits longer and follows the system proxy while foreground lookups do not",
+        "install_files chmods only Mole-installed bin scripts in a shared config dir",
+        "install_files does not follow a pre-existing symlink at a Mole bin target",
+        "install_files keeps the pinned launcher and names a safe next step when a config directory refuses the copy",
+        "install_files replaces read-only files an earlier sudo install left in the config tree",
+        "installer allows manual reinstall beside a Homebrew keg when install dir holds the pinned launcher",
+        "installer probes run the system perl, not a broken PATH shim (#2149)",
+        "installer update leaves a Homebrew Mole it did not invoke alone",
+        "interactive_main_menu U shortcut runs the update the notice offers",
+        "mo update does not call an upgrade the latest version when brew update failed",
+        "mo update does not report the latest version when brew update failed",
+        "mole --version recognizes only a same-prefix Homebrew opt alias",
+        "nightly commit lookup keeps the SHA from a large GitHub response",
+        "stable discovery falls back to git release tags when HTTP API lookups fail",
+        "test_analyze_json_silent_pty",
+    }
+)
 
 
 def _source_files(directory: str, pattern: str):
@@ -63,7 +100,7 @@ def defined_catchers() -> set[str]:
 
 
 def is_defined(catcher: str, defined: set[str]) -> bool:
-    if catcher in defined:
+    if catcher in defined or catcher in REMOVED_WITH_FEATURE:
         return True
     # A gate script or test file named by its repository path.
     return "/" in catcher and (PROJECT_ROOT / catcher).is_file()
@@ -150,12 +187,24 @@ def main(argv: list[str]) -> int:
     except ValueError:
         label = str(ledger)
     shallow = is_shallow()
-    found = problems(text, label, defined_catchers(), check_commits=not shallow)
+    # Only the repository's own ledger gets the fork allowance; a ledger passed
+    # with --ledger keeps the strict rule.
+    no_upstream_history = ledger == LEDGER and not shallow and not resolves(FORK_POINT)
+    defined = defined_catchers()
+    found = problems(text, label, defined, check_commits=not shallow and not no_upstream_history)
+    if ledger == LEDGER:
+        cited = {name for _, cells in rows(text) if len(cells) == len(COLUMNS) for name in re.findall(r"`([^`]+)`", cells[-1])}
+        for name in sorted(REMOVED_WITH_FEATURE & defined):
+            found.append(f"REMOVED_WITH_FEATURE: `{name}` is defined again; drop the entry")
+        for name in sorted(REMOVED_WITH_FEATURE - cited):
+            found.append(f"REMOVED_WITH_FEATURE: `{name}` is cited by no row; drop the entry")
     for row in found:
         print(row)
     if found:
         return 1
     note = ", commits shape-checked only (shallow clone)" if shallow else ""
+    if no_upstream_history:
+        note = ", commits shape-checked only (upstream history not in this repository)"
     print(f"incidents-audit-ok rows={sum(1 for _ in rows(text))}{note}")
     return 0
 

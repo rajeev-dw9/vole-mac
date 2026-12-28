@@ -25,7 +25,7 @@ func getConfigPath() string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, ".config", "mole", "status_prefs")
+	return filepath.Join(home, ".config", "vole", "status_prefs")
 }
 
 // loadPrefs reads the preferences file into a map. A missing or unreadable file

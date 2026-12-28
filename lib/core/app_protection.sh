@@ -669,8 +669,9 @@ should_protect_path() {
         */library/preferences/com.apple.dock.plist | */library/preferences/com.apple.finder.plist)
             return 0
             ;;
-        # Protect Mole's own runtime logs so cleanup cannot delete its active log targets.
-        */library/logs/mole | */library/logs/mole/*)
+        # Protect Vole's own runtime logs so cleanup cannot delete its active log targets,
+        # and keep a Mole install's logs on the same Mac protected as upstream does.
+        */library/logs/vole | */library/logs/vole/* | */library/logs/mole | */library/logs/mole/*)
             return 0
             ;;
         # Codex Crashpad pending crash reports are disposable diagnostics and

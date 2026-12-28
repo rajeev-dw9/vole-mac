@@ -6,7 +6,7 @@
 Each ban below is written in a rule and is mechanical enough for a pattern to decide it. Shell lines that
 are whole comments, and trailing ` # ...` comments, are ignored, so a comment explaining a ban never trips it.
 
-- `plutil -p` in mole, mo, install.sh, bin/ and lib/: its output is documented as unstable and hides nesting, so
+- `plutil -p` in vole, bin/ and lib/: its output is documented as unstable and hides nesting, so
   Mole never machine-parses it (.claude/rules/shell.md). Read `plutil -convert xml1` or `-extract` instead.
 - Running Apple's `/usr/bin/git` shim in the same files: when the Command Line Tools are absent it opens
   their installer (.claude/rules/purge-installer.md, mo installer). Banned: the literal path, quoted or not,
@@ -135,7 +135,7 @@ def problems(shell: dict[str, str], readmes: dict[str, str]) -> list[str]:
 
 
 def load() -> tuple[dict[str, str], dict[str, str]]:
-    paths = [ROOT / "mole", ROOT / "mo", ROOT / "install.sh"]
+    paths = [ROOT / "vole"]
     paths += sorted((ROOT / "bin").glob("*.sh")) + sorted((ROOT / "lib").rglob("*.sh"))
     shell = {p.relative_to(ROOT).as_posix(): p.read_text(encoding="utf-8") for p in paths if p.is_file()}
     readmes = {p.name: p.read_text(encoding="utf-8") for p in sorted(ROOT.glob("README*.md"))}
@@ -185,13 +185,19 @@ def self_test() -> int:
             print(f"self-test: {name} was reported but is allowed")
             failed = 1
     copies = [r for r in readmes if r != "README.md"]
+    if not copies:
+        # This fork ships one README. Judge the copy rule on a stand-in copy so
+        # the pattern is still proven to bite if a translation is ever added.
+        readmes = dict(readmes)
+        readmes["README_XX.md"] = readmes.get("README.md", "")
+        copies = ["README_XX.md"]
     if copies:
         trial = dict(readmes)
-        trial[copies[0]] = readmes[copies[0]] + "\n```bash\nmo clean  # 清理\n清理完成，释放 2GB\n```\n"
+        trial[copies[0]] = readmes[copies[0]] + "\n```bash\nvole clean  # 清理\n清理完成，释放 2GB\n```\n"
         if not problems(shell, trial):
             print("self-test: a localized README code line was not caught")
             failed = 1
-        trial[copies[0]] = readmes[copies[0]] + "\n```bash\n# 预览\nmo clean --dry-run  # 预览\n```\n"
+        trial[copies[0]] = readmes[copies[0]] + "\n```bash\n# 预览\nvole clean --dry-run  # 预览\n```\n"
         if problems(shell, trial):
             print("self-test: a localized README comment was reported but is allowed")
             failed = 1

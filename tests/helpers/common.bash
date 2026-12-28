@@ -10,7 +10,7 @@
 # owner of the family's name folders. Point that probe at a folder that never
 # exists, so results never depend on the host's /Applications; a test that
 # needs a sibling sets its own root.
-export MOLE_TEST_APP_FAMILY_ROOT="${MOLE_TEST_APP_FAMILY_ROOT:-${BATS_RUN_TMPDIR:-/tmp}/mole-test-no-app-family}"
+export MOLE_TEST_APP_FAMILY_ROOT="${MOLE_TEST_APP_FAMILY_ROOT:-${BATS_RUN_TMPDIR:-/tmp}/vole-test-no-app-family}"
 
 # PROJECT_ROOT for files that need nothing else from the shared setup.
 mole_test_setup_project_root() {
@@ -42,23 +42,6 @@ mole_test_teardown_home() {
 		export HOME="$ORIGINAL_HOME"
 	fi
 }
-
-# Source install.sh whole, so a function under test runs with every helper
-# it calls today instead of an extracted copy that silently falls back when
-# a helper is missing. install.sh dispatches only when executed or piped, so
-# sourcing just loads definitions. Its top-level `set -euo pipefail` is undone
-# by restoring the caller's shell options; its defaults (INSTALL_DIR, colors,
-# log_*) land first, so call this before the test sets its own values and
-# mocks. An optional path sources a patched copy instead.
-mole_source_installer() {
-	local _mole_installer_path="${1:-$PROJECT_ROOT/install.sh}"
-	local _mole_installer_opts
-	_mole_installer_opts="$(set +o)"
-	# shellcheck source=/dev/null
-	source "$_mole_installer_path"
-	eval "$_mole_installer_opts"
-}
-export -f mole_source_installer
 
 # Commands a test must never run against the real host. Each stub prints
 # `UNSTUBBED <cmd> <args>` to stderr and exits 97. A test that needs one
@@ -96,7 +79,7 @@ mole_test_install_unstubbed_path() {
 	# The first load happens while Bats counts tests, before any file tmpdir
 	# exists; the setup_file and per-test loads follow with one set.
 	[[ -n "${BATS_FILE_TMPDIR:-}" ]] || return 0
-	local stub_dir="$BATS_FILE_TMPDIR/mole-unstubbed-bin"
+	local stub_dir="$BATS_FILE_TMPDIR/vole-unstubbed-bin"
 	local cmd
 	if [[ ! -d "$stub_dir" ]]; then
 		mkdir -p "$stub_dir"
@@ -155,7 +138,7 @@ mole_test_isolate_account_home
 # TMPDIR explicitly after loading this helper to exercise fallback behavior.
 mole_test_isolate_tmpdir() {
     [[ -n "${BATS_FILE_TMPDIR:-}" ]] || return 0
-    TMPDIR="$BATS_FILE_TMPDIR/mole-tmp"
+    TMPDIR="$BATS_FILE_TMPDIR/vole-tmp"
     [[ -d "$TMPDIR" ]] || mkdir -p "$TMPDIR"
     export TMPDIR
     unset MOLE_RESOLVED_TMPDIR MOLE_TEMP_REGISTRY_FILE

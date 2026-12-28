@@ -4,7 +4,7 @@ load helpers/common
 
 setup_file() {
     mole_test_setup_home clean-caches
-    mkdir -p "$HOME/.cache/mole"
+    mkdir -p "$HOME/.cache/vole"
     mkdir -p "$HOME/Library/Caches"
     mkdir -p "$HOME/Library/Logs"
 }
@@ -30,13 +30,13 @@ setup() {
     }
     export -f run_with_timeout
 
-    rm -f "$HOME/.cache/mole/permissions_granted"
+    rm -f "$HOME/.cache/vole/permissions_granted"
 }
 
 @test "check_tcc_permissions skips in non-interactive mode" {
     run /bin/bash -c "source '$PROJECT_ROOT/lib/core/common.sh'; source '$PROJECT_ROOT/lib/clean/caches.sh'; check_tcc_permissions" < /dev/null
     [ "$status" -eq 0 ]
-    [[ ! -f "$HOME/.cache/mole/permissions_granted" ]]
+    [[ ! -f "$HOME/.cache/vole/permissions_granted" ]]
 }
 
 @test "check_tcc_permissions reports blocked only while awaiting first-run permissions" {
@@ -59,7 +59,7 @@ setup() {
         echo interactive >> "$TRACE"
         check_tcc_permissions
         check_tcc_permissions  # The successful preflight left its flag.
-        rm -f "$HOME/.cache/mole/permissions_granted"
+        rm -f "$HOME/.cache/vole/permissions_granted"
         ls() { return 0; }
         check_tcc_permissions  # All directories were already accessible.
         echo finished >> "$TRACE"
@@ -563,10 +563,10 @@ EOF
 }
 
 @test "clean_project_caches skips an unwalkable CloudStorage root before scanning it" {
-    mkdir -p "$HOME/.config/mole"
+    mkdir -p "$HOME/.config/vole"
     mkdir -p "$HOME/Library/CloudStorage/Drive/project/.next/cache"
     mkdir -p "$HOME/Projects/app/.next/cache"
-    printf '%s\n' "$HOME/Library/CloudStorage" "$HOME/Projects" > "$HOME/.config/mole/purge_paths"
+    printf '%s\n' "$HOME/Library/CloudStorage" "$HOME/Projects" > "$HOME/.config/vole/purge_paths"
     touch "$HOME/Library/CloudStorage/Drive/project/package.json" \
         "$HOME/Library/CloudStorage/Drive/project/.next/cache/cloud.cache" \
         "$HOME/Projects/app/package.json" "$HOME/Projects/app/.next/cache/local.cache"
@@ -604,7 +604,7 @@ EOF
     # Coverage loss is still reported once as a skipped root.
     [[ "$output" == *"skipped 1 slow/incomplete root scan"* ]] || { printf '%s\n' "$output"; return 1; }
 
-    rm -rf "$HOME/.config/mole" "$HOME/Library/CloudStorage" "$HOME/Projects" "$HOME/find-calls" "$HOME/find-stub.sh"
+    rm -rf "$HOME/.config/vole" "$HOME/Library/CloudStorage" "$HOME/Projects" "$HOME/find-calls" "$HOME/find-stub.sh"
 }
 
 @test "clean_project_caches groups pycache directories by project root" {
@@ -1676,13 +1676,13 @@ EOF
     local fixture_home
     fixture_home="$(cd "$BATS_TEST_TMPDIR" && pwd -P)/cased-root"
     mkdir -p "$fixture_home/Dev/app/.dart_tool" "$fixture_home/Dev/app/build/outputs" \
-        "$fixture_home/.config/mole"
+        "$fixture_home/.config/vole"
     if [[ ! -d "$fixture_home/dev" ]]; then
         skip "volume is case-sensitive"
     fi
     touch "$fixture_home/Dev/app/pubspec.yaml" "$fixture_home/Dev/app/.dart_tool/package_config.json"
     echo "keep me" > "$fixture_home/Dev/app/build/outputs/app.apk"
-    printf '%s\n' "$fixture_home/Dev/app/build" > "$fixture_home/.config/mole/whitelist"
+    printf '%s\n' "$fixture_home/Dev/app/build" > "$fixture_home/.config/vole/whitelist"
 
     run env HOME="$fixture_home" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_NO_AUTH=1 /bin/bash --noprofile --norc <<'EOF'
 set -euo pipefail
@@ -1705,7 +1705,7 @@ EOF
     local fixture_home
     fixture_home="$(cd "$BATS_TEST_TMPDIR" && pwd -P)/bracket-root"
     mkdir -p "$fixture_home/code/app/.dart_tool" "$fixture_home/code/app/build/outputs" \
-        "$fixture_home/.config/mole"
+        "$fixture_home/.config/vole"
     if [[ ! -d "$fixture_home/Code" ]]; then
         skip "volume is case-sensitive"
     fi
@@ -1715,7 +1715,7 @@ EOF
     touch "$fixture_home/code/tool/pubspec.yaml" "$fixture_home/code/tool/.dart_tool/package_config.json"
     echo "keep me" > "$fixture_home/code/tool/build/outputs/tool.apk"
     printf '%s\n' "$fixture_home/Code/[a]pp/build" "$fixture_home/C*/tool/[b]uild" \
-        > "$fixture_home/.config/mole/whitelist"
+        > "$fixture_home/.config/vole/whitelist"
 
     run env HOME="$fixture_home" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_NO_AUTH=1 /bin/bash --noprofile --norc <<'EOF'
 set -euo pipefail
@@ -1740,7 +1740,7 @@ EOF
     local fixture_home
     fixture_home="$(cd "$BATS_TEST_TMPDIR" && pwd -P)/rows"
     local code="$fixture_home/Code" package
-    mkdir -p "$fixture_home/.config/mole"
+    mkdir -p "$fixture_home/.config/vole"
     for package in shop shop/packages/app shop/packages/ui shop-admin notes; do
         mkdir -p "$code/$package/.dart_tool" "$code/$package/build"
         touch "$code/$package/pubspec.yaml"
@@ -1779,7 +1779,7 @@ EOF
 @test "clean_project_caches ignores a dotfiles repository when HOME ends with a slash" {
     local fixture_home
     fixture_home="$(cd "$BATS_TEST_TMPDIR" && pwd -P)/slash-home"
-    mkdir -p "$fixture_home/.config/mole" "$fixture_home/Code/notes/.dart_tool" "$fixture_home/Code/weather/.dart_tool"
+    mkdir -p "$fixture_home/.config/vole" "$fixture_home/Code/notes/.dart_tool" "$fixture_home/Code/weather/.dart_tool"
     touch "$fixture_home/Code/notes/pubspec.yaml" "$fixture_home/Code/weather/pubspec.yaml"
     git init -q "$fixture_home"
 
@@ -1800,7 +1800,7 @@ EOF
     local fixture_home
     fixture_home="$(cd "$BATS_TEST_TMPDIR" && pwd -P)/row-refusals"
     local shop="$fixture_home/Code/shop" package
-    mkdir -p "$fixture_home/.config/mole"
+    mkdir -p "$fixture_home/.config/vole"
     for package in a-listed b-tracked c-nested d-clean; do
         mkdir -p "$shop/$package/.dart_tool" "$shop/$package/build"
         touch "$shop/$package/pubspec.yaml"
@@ -1810,7 +1810,7 @@ EOF
     git init -q "$shop"
     git -C "$shop" add -f b-tracked/build/out.bin
     git init -q "$shop/c-nested/build/plugin"
-    printf '%s\n' "$shop/a-listed/build" > "$fixture_home/.config/mole/whitelist"
+    printf '%s\n' "$shop/a-listed/build" > "$fixture_home/.config/vole/whitelist"
 
     run env HOME="$fixture_home" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_NO_AUTH=1 /bin/bash --noprofile --norc <<'EOF'
 set -euo pipefail
@@ -1839,9 +1839,9 @@ EOF
     local root="$fixture_home/Library/CustomProjects"
     local cache_file="$root/app/.next/cache/test.cache"
     local find_log="$fixture_home/find.log"
-    mkdir -p "$fixture_home/.config/mole" "$root/app/.next/cache"
+    mkdir -p "$fixture_home/.config/vole" "$root/app/.next/cache"
     touch "$root/app/package.json" "$cache_file"
-    printf '%s\n' "$root" > "$fixture_home/.config/mole/purge_paths"
+    printf '%s\n' "$root" > "$fixture_home/.config/vole/purge_paths"
 
     cat > "$fixture_home/log-find" <<'SCRIPT'
 #!/bin/bash
@@ -1986,9 +1986,9 @@ EOF
 @test "discover_project_cache_roots dedupes aliased roots by filesystem identity" {
     mkdir -p "$HOME/code/demo/.dart_tool"
     touch "$HOME/code/demo/pubspec.yaml"
-    mkdir -p "$HOME/.config/mole"
+    mkdir -p "$HOME/.config/vole"
     ln -s "$HOME/code" "$HOME/Code"
-    printf '%s\n' "$HOME/Code" > "$HOME/.config/mole/purge_paths"
+    printf '%s\n' "$HOME/Code" > "$HOME/.config/vole/purge_paths"
 
     run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc <<'EOF'
 set -euo pipefail
@@ -2009,7 +2009,7 @@ EOF
     # operations log used to read ~/Code/... for a folder the disk names ~/code.
     local fixture_home
     fixture_home="$(cd "$BATS_TEST_TMPDIR" && pwd -P)/root-case"
-    mkdir -p "$fixture_home/code/app/.dart_tool" "$fixture_home/.config/mole"
+    mkdir -p "$fixture_home/code/app/.dart_tool" "$fixture_home/.config/vole"
     touch "$fixture_home/code/app/pubspec.yaml"
     if [[ ! -d "$fixture_home/Code" ]]; then
         skip "volume is case-sensitive"
@@ -2031,7 +2031,7 @@ EOF
     # keeps the spelling it was reached by instead of becoming the link target.
     local fixture_home
     fixture_home="$(cd "$BATS_TEST_TMPDIR" && pwd -P)/root-link"
-    mkdir -p "$fixture_home/work/projects/app/.dart_tool" "$fixture_home/.config/mole"
+    mkdir -p "$fixture_home/work/projects/app/.dart_tool" "$fixture_home/.config/vole"
     touch "$fixture_home/work/projects/app/pubspec.yaml"
     ln -s "$fixture_home/work/projects" "$fixture_home/Dev"
     if [[ ! -d "$fixture_home/dev" ]]; then
@@ -2050,9 +2050,9 @@ EOF
 }
 
 @test "clean_project_caches skips stalled root scans" {
-    mkdir -p "$HOME/.config/mole"
+    mkdir -p "$HOME/.config/vole"
     mkdir -p "$HOME/SlowProjects/app"
-    printf '%s\n' "$HOME/SlowProjects" > "$HOME/.config/mole/purge_paths"
+    printf '%s\n' "$HOME/SlowProjects" > "$HOME/.config/vole/purge_paths"
 
     local fake_bin
     fake_bin="$(mktemp -d "$HOME/find-timeout.XXXXXX")"
@@ -2097,7 +2097,7 @@ EOF
     (( elapsed < 5 )) || return 1
     [[ "$output" == *"Project caches · skipped 1 slow/incomplete root scan"* ]] || return 1
 
-	rm -rf "$HOME/.config/mole" "$HOME/SlowProjects" "$fake_bin"
+	rm -rf "$HOME/.config/vole" "$HOME/SlowProjects" "$fake_bin"
 }
 
 @test "clean_project_caches propagates an interrupted root scan" {
@@ -2770,9 +2770,9 @@ EOF
 }
 
 @test "project cache discovery respects configured scope over default and automatic roots" {
-    mkdir -p "$HOME/.config/mole" "$HOME/Code/demo" "$HOME/Documents/demo" "$HOME/Library/CloudStorage/demo" "$HOME/selected root"
+    mkdir -p "$HOME/.config/vole" "$HOME/Code/demo" "$HOME/Documents/demo" "$HOME/Library/CloudStorage/demo" "$HOME/selected root"
     touch "$HOME/Code/demo/pyproject.toml" "$HOME/Documents/demo/pyproject.toml"
-    printf '%s\n' "$HOME/selected root" "$HOME/offline" > "$HOME/.config/mole/purge_paths"
+    printf '%s\n' "$HOME/selected root" "$HOME/offline" > "$HOME/.config/vole/purge_paths"
     run env PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc <<'BASH'
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/caches.sh"

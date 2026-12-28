@@ -1,0 +1,77 @@
+Vole for macOS
+==============
+
+Vole for macOS is a fork of Mole CLI (macOS), the `main` branch of the Mole
+project:
+
+    https://github.com/tw93/Mole
+
+Mole CLI (macOS) is copyright tw93 and the Mole contributors and is licensed
+under the GNU General Public License, version 3 (see LICENSE). Vole is
+distributed under the same license.
+
+Vole is an independent project. It is not affiliated with, sponsored by or
+endorsed by the Mole project or its maintainers. "Mole" and the Mole logo are
+trademarks of the Mole project; the name appears in this repository only to
+credit the original work and to describe where code and rules came from.
+Please do not report Vole problems to the Mole project.
+
+This fork's macOS edition was prepared on Linux, where the program and its
+Bats tests cannot run. See the warning at the top of README.md before use.
+
+What this fork changed (forked from upstream commit 7c67ea2b, version 1.77.0)
+----------------------------------------------------------------------------
+
+- Renamed the program to Vole and its command to `vole`: the entry script
+  `mole` became `vole`, and the short `mo` alias was removed.
+- Replaced the name in everything a user reads at run time: help text,
+  prompts, headings, the banner (new artwork, no upstream URL), log headers,
+  the name reported to the terminal (OSC 7501 `app=vole`), shell completion
+  (one command, function names `_vole*`), and temporary file names.
+- Moved every folder and file the tool keeps on the user's machine, so Vole
+  and a Mole CLI or Mole.app on the same Mac never share files:
+  `~/.config/vole`, `~/.cache/vole`, `~/Library/Logs/vole` (`vole.log`,
+  `vole_debug_session.log`), temporary names `vole.*` and `.vole-*`, the
+  privileged Trash staging folder `/Library/VoleTrashStaging`, the sudo PAM
+  backup suffix `.vole-backup`, the Fish completion file `vole.fish` and the
+  `# Vole shell completion` marker in shell rc files.
+- Kept upstream's protection of a Mole install's own log folder
+  (`~/Library/Logs/mole`) during cleanup and added the same protection for
+  `~/Library/Logs/vole`.
+- Removed self-update and self-install: the `update` command with `--force`
+  and `--nightly`, `lib/manage/update.sh`, the background update check and its
+  notice in the main menu and after commands, the release-notes fetch, the
+  Homebrew upgrade and repair code, Homebrew/Nix install detection, and
+  upstream's `install.sh` (it downloads upstream releases). Vole never
+  contacts the upstream project or its release pages. What remains of that
+  file (the interactive command launcher, banner, version and help) is in
+  `lib/manage/launch.sh`.
+- Rewrote `vole remove` for an app bundle: it removes only Vole's own
+  settings and logs (to the Trash), cache, shell completion and a `vole`
+  command-line link that resolves to the running copy, then asks the user to
+  move Vole.app to the Trash. It never looks for, lists or removes Mole's
+  commands or folders and runs no package manager.
+- Vole runs from wherever its tree is (the app bundle) and keeps no copy of
+  itself in the settings folder; `vole --version` reports "App bundle" there.
+- Removed upstream-only project files: the trademark policy, funding, code
+  owner and issue template files, the contributors image, the Mole logo and
+  screenshots, the translated READMEs, `llms.txt`, the published agent skill
+  and its plugin and marketplace files, Nix packaging, the Raycast/Alfred
+  launcher script, and the release, Nix, contributor and bundle-audit
+  workflows with their gate scripts.
+- Rewrote README.md and CONTRIBUTING.md for the fork, added this NOTICE and
+  made appfiles.json describe Vole's own paths.
+- Adjusted the tests and repository checks to the new names and paths, dropped
+  the tests of the removed features, and added tests that Vole's remove and
+  completion leave a Mole install untouched, that `vole update` is not a
+  command, and that runtime code holds no upstream URL.
+- Adapted the Check and Validation GitHub Actions workflows to run on this
+  fork (branch `vole`), with a job that builds the Go helpers for both
+  architectures and drives the engine through its read-only and dry-run
+  commands on a macOS runner.
+
+Internal identifiers (`mole_*` functions, `MOLE_*` and `MO_*` variables, the Go
+module path `github.com/tw93/mole`, file names under `lib/` and `cmd/`) and the
+upstream engineering records (AGENTS.md, SYNC.md, SECURITY.md,
+SECURITY_AUDIT.md, docs/, .claude/) are kept as upstream wrote them, so the
+fork stays easy to compare with its origin.

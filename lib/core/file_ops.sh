@@ -3318,7 +3318,7 @@ _mole_prepare_privileged_trash_stage_root() {
 }
 
 _mole_create_privileged_trash_stage() {
-    local stage_root="/Library/MoleTrashStaging"
+    local stage_root="/Library/VoleTrashStaging"
     local stage_dir=""
 
     _mole_prepare_privileged_trash_stage_root "$stage_root" || return 1
@@ -3429,7 +3429,7 @@ _mole_move_path_to_user_trash() {
     base="${base##*/}"
     base="${base//:/__}"
     base="${base//\//__}"
-    [[ -n "$base" && "$base" != "." && "$base" != ".." ]] || base="mole-trash-item"
+    [[ -n "$base" && "$base" != "." && "$base" != ".." ]] || base="vole-trash-item"
 
     local dest="$trash_dir/$base"
     local ts suffix
@@ -3799,7 +3799,7 @@ _mole_delete_log() {
     local status="$3"
     local target="$4"
 
-    local log_file="${MOLE_DELETE_LOG:-$HOME/Library/Logs/mole/deletions.log}"
+    local log_file="${MOLE_DELETE_LOG:-$HOME/Library/Logs/vole/deletions.log}"
     if [[ -L "$log_file" ]]; then
         _mole_warn_log_broken "symlink: $log_file"
         return 0
@@ -4700,7 +4700,7 @@ diagnose_removal_failure() {
             if declare -F check_touchid_support > /dev/null 2>&1 && check_touchid_support > /dev/null 2>&1; then
                 suggestion="Check your credentials or restart Terminal"
             else
-                suggestion="Try 'mole touchid' to enable fingerprint auth"
+                suggestion="Try 'vole touchid' to enable fingerprint auth"
             fi
             ;;
         "$MOLE_ERR_READONLY_FS")
@@ -4708,22 +4708,22 @@ diagnose_removal_failure() {
             suggestion="Check if disk needs repair"
             ;;
         "$MOLE_ERR_PROTECTED_PATH")
-            reason="protected by Mole safety rules"
+            reason="protected by Vole safety rules"
             ;;
         "$MOLE_ERR_PRIVACY_DENIED")
             reason="macOS denied Trash access"
             suggestion="Try moving the item to Trash in Finder. Run with --debug for details"
             ;;
         "$MOLE_ERR_MUTABLE_PARENT")
-            reason="Mole cannot safely use elevated deletion below a user-writable parent"
-            suggestion="Move the app to Trash in Finder; Mole will leave protected containers and app data untouched"
+            reason="Vole cannot safely use elevated deletion below a user-writable parent"
+            suggestion="Move the app to Trash in Finder; Vole will leave protected containers and app data untouched"
             ;;
         *)
             reason="permission denied"
             if declare -F check_touchid_support > /dev/null 2>&1 && check_touchid_support > /dev/null 2>&1; then
                 suggestion="Try running again or check file ownership"
             else
-                suggestion="Try 'mole touchid' or check with 'ls -l'"
+                suggestion="Try 'vole touchid' or check with 'ls -l'"
             fi
             ;;
     esac

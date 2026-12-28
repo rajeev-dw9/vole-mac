@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Release end-to-end run of Mole CLI (macOS) on a real Mac, driven like a user.
+"""End-to-end run of Vole for macOS on a real Mac, driven like a user (from Mole CLI (macOS)).
 
 Installs a throwaway app (IINA, verified against its GitHub digest and Apple
 notarization), launches it so it writes real leftovers, uninstalls it with
@@ -12,7 +12,7 @@ refuses to start when the Mac already has the fixture app or any of its data,
 so it never removes something the user owns. Removed items go to the Trash.
 
 Usage: scripts/e2e_macos.py [--skip-build] [--keep-going]
-Report: ~/Library/Logs/mole-e2e/<run>/report.json plus one transcript per step.
+Report: ~/Library/Logs/vole-e2e/<run>/report.json plus one transcript per step.
 """
 
 import argparse
@@ -37,13 +37,13 @@ import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-MOLE = ROOT / "mole"
+MOLE = ROOT / "vole"
 HOME = Path.home()
 FIXTURE_REPO = "iina/iina"
 FIXTURE_APP = "IINA"
 FIXTURE_BUNDLE = "com.colliderli.iina"
 APP_PATH = Path("/Applications") / f"{FIXTURE_APP}.app"
-OPLOG = HOME / "Library/Logs/mole/operations.log"
+OPLOG = HOME / "Library/Logs/vole/operations.log"
 TRASH = HOME / ".Trash"
 LEFTOVER_ROOTS = [
     "Library/Preferences", "Library/Application Support", "Library/Caches",
@@ -162,11 +162,11 @@ class Terminal:
 class Run:
     def __init__(self, keep_going):
         self.id = time.strftime("%Y%m%d-%H%M%S")
-        self.dir = HOME / "Library/Logs/mole-e2e" / self.id
+        self.dir = HOME / "Library/Logs/vole-e2e" / self.id
         self.dir.mkdir(parents=True, exist_ok=True)
         self.keep_going = keep_going
         self.steps = []
-        self.token = f"mole-e2e-{self.id}"
+        self.token = f"vole-e2e-{self.id}"
         self.started = time.strftime("%Y-%m-%d %H:%M:%S")
         self.dmg = None
         self.leftovers = []
@@ -302,7 +302,7 @@ def download(run):
 
 
 def install(run):
-    mount = Path(tempfile.mkdtemp(prefix="mole-e2e-mnt-"))
+    mount = Path(tempfile.mkdtemp(prefix="vole-e2e-mnt-"))
     attach = capture(["/usr/bin/hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen",
                       "-mountpoint", str(mount), str(run.dmg)])
     if attach.returncode:
@@ -478,11 +478,11 @@ def analyze(run):
 
 
 SMOKE = [
-    (["--version"], r"Mole version"),
+    (["--version"], r"Vole version"),
     (["--help"], r"Usage|COMMANDS|Commands"),
     *[([cmd, "--help"], r"Usage") for cmd in (
         "clean", "uninstall", "analyze", "status", "optimize", "purge", "installer",
-        "history", "completion", "touchid", "update", "remove")],
+        "history", "completion", "touchid", "remove")],
     (["status", "--json"], None),
     (["uninstall", "--list"], r"\S"),
     (["completion", "--dry-run"], r"\S"),
@@ -533,7 +533,7 @@ def main():
     if platform.system() != "Darwin":
         sys.exit("macOS only")
     run = Run(args.keep_going)
-    print(f"Mole e2e {run.id}, report in {run.dir}")
+    print(f"Vole e2e {run.id}, report in {run.dir}")
     try:
         ready = run.step("preflight", lambda: preflight(run))
     except Refused as exc:

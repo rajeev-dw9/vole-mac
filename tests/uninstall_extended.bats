@@ -170,36 +170,94 @@ EOF_ROOT
 }
 
 
+# The remove cases below share one HOME, and setup() clears only its visible
+# entries. Start each from an empty set of dot folders, so a link, a Trash
+# entry or an rc file left by an earlier case cannot stand in for this one's.
+# Everything here is a fixture; the only link is to the entry script itself.
+reset_remove_home() {
+    rm -rf "$HOME/.local" "$HOME/.Trash" "$HOME/.config" "$HOME/.cache" "$HOME/Library" "$HOME/dotfiles"
+    rm -f "$HOME/.zshrc" "$HOME/.bashrc" "$HOME/.bash_profile"
+}
+
 @test "remove_mole preserves unrelated commands named mo and mole without executing them" {
-    local iso="$BATS_TEST_TMPDIR/foreign-remove"
-    mkdir -p "$iso/.local/bin"
-    for name in mo mole; do
+    # A file name is not ownership. A regular file named vole, a link named
+    # vole that points somewhere else, and Mole's own mo and mole commands are
+    # neither listed, run nor removed. The last shape is the control: a link
+    # to the running copy is listed.
+    local shape iso
+    for shape in file foreign-link own-link; do
+        iso="$BATS_TEST_TMPDIR/foreign-remove-$shape"
+        mkdir -p "$iso/.local/bin" "$iso/elsewhere"
         # shellcheck disable=SC2016 # The fixture script expands its own HOME.
-        printf '%s\n' '#!/bin/bash' 'touch "$HOME/EXECUTED"' > "$iso/.local/bin/$name"
-        chmod +x "$iso/.local/bin/$name"
-    done
-    run env HOME="$iso" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_MODE=1 MOLE_TEST_NO_AUTH=1 \
-        /bin/bash --noprofile --norc <<'EOF'
+        printf '%s\n' '#!/bin/bash' 'touch "$HOME/EXECUTED"' > "$iso/elsewhere/tool"
+        chmod +x "$iso/elsewhere/tool"
+        for name in mo mole; do
+            cp "$iso/elsewhere/tool" "$iso/.local/bin/$name"
+        done
+        case "$shape" in
+            file) cp "$iso/elsewhere/tool" "$iso/.local/bin/vole" ;;
+            foreign-link) ln -s "$iso/elsewhere/tool" "$iso/.local/bin/vole" ;;
+            own-link) ln -s "$PROJECT_ROOT/vole" "$iso/.local/bin/vole" ;;
+        esac
+        for dry_run in true false; do
+            run env HOME="$iso" PROJECT_ROOT="$PROJECT_ROOT" DRY_RUN="$dry_run" SHAPE="$shape" \
+                MOLE_TEST_MODE=1 MOLE_TEST_NO_AUTH=1 /bin/bash --noprofile --norc <<'EOF'
 set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/manage/remove.sh"
-remove_mole true
+SCRIPT_PATH="$PROJECT_ROOT/vole"
+SCRIPT_DIR="$PROJECT_ROOT"
+drain_pending_input() { :; }
+# Only the dry run of the control may list a link; nothing else may go.
+[[ "$DRY_RUN" == true || "$SHAPE" != own-link ]] || exit 0
+remove_mole "$DRY_RUN" < <(printf '\n')
 EOF
-    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    [[ "$output" != *"Would remove: $iso/.local/bin/"* ]] || return 1
-    [ ! -e "$iso/EXECUTED" ] || return 1
-    [ -f "$iso/.local/bin/mo" ] || return 1
-    [ -f "$iso/.local/bin/mole" ]
+            [ "$status" -eq 0 ] || { echo "$shape/$dry_run: $output"; return 1; }
+            [ ! -e "$iso/EXECUTED" ] || { echo "$shape/$dry_run: a foreign command ran"; return 1; }
+            [ -f "$iso/.local/bin/mo" ] || return 1
+            [ -f "$iso/.local/bin/mole" ] || return 1
+            if [[ "$shape" == own-link ]]; then
+                [[ "$dry_run" != true || "$output" == *"Would remove: $iso/.local/bin/vole"* ]] || { echo "control not listed: $output"; return 1; }
+            else
+                [[ "$output" != *"$iso/.local/bin/vole"* ]] || { echo "$shape/$dry_run listed a foreign vole: $output"; return 1; }
+                [[ -e "$iso/.local/bin/vole" || -L "$iso/.local/bin/vole" ]] || { echo "$shape/$dry_run removed a foreign vole"; return 1; }
+            fi
+            [[ "$output" != *"$iso/.local/bin/mo"* ]] || { echo "$shape/$dry_run listed Mole's commands: $output"; return 1; }
+        done
+        [ -f "$iso/elsewhere/tool" ] || return 1
+    done
+    [ -f "$PROJECT_ROOT/vole" ]
 }
 
-@test "remove_mole deletes manual binaries and caches but keeps the operation logs" {
+@test "remove_mole removes Vole's link, cache, settings and logs and leaves every Mole file alone" {
+    reset_remove_home
     mkdir -p "$HOME/.local/bin"
-    cp "$PROJECT_ROOT/mole" "$HOME/.local/bin/mole"
-    cp "$PROJECT_ROOT/mo" "$HOME/.local/bin/mo"
-    mkdir -p "$HOME/.config/mole" "$HOME/.cache/mole" "$HOME/Library/Logs/mole"
-    echo "protected-entry" > "$HOME/.config/mole/whitelist"
-    echo "[2026-10-16 09:00:00] [clean] REMOVED /tmp/x (1KB)" > "$HOME/Library/Logs/mole/operations.log"
-    printf '2026-10-16T09:00:00+0800\ttrash\t1\tok\t/tmp/x\n' > "$HOME/Library/Logs/mole/deletions.log"
+    ln -s "$PROJECT_ROOT/vole" "$HOME/.local/bin/vole"
+    mkdir -p "$HOME/.config/vole" "$HOME/.cache/vole/analyzer" "$HOME/Library/Logs/vole"
+    echo "protected-entry" > "$HOME/.config/vole/whitelist"
+    echo "cached" > "$HOME/.cache/vole/analyzer/entry.cache"
+    echo "[2026-10-16 09:00:00] [clean] REMOVED /tmp/x (1KB)" > "$HOME/Library/Logs/vole/operations.log"
+    printf '2026-10-16T09:00:00+0800\ttrash\t1\tok\t/tmp/x\n' > "$HOME/Library/Logs/vole/deletions.log"
+
+    # A Mole CLI and Mole.app on the same Mac: settings, cache, logs, both
+    # commands, shell completion. Vole must not touch any of it.
+    mkdir -p "$HOME/.config/mole" "$HOME/.cache/mole" "$HOME/Library/Logs/mole" "$HOME/.config/fish/completions"
+    echo "mole-entry" > "$HOME/.config/mole/whitelist"
+    echo "mole-cache" > "$HOME/.cache/mole/installed_apps_cache"
+    echo "[2026-10-16 09:00:00] [clean] REMOVED /tmp/m (1KB)" > "$HOME/Library/Logs/mole/operations.log"
+    printf '%s\n' '#!/bin/bash' '# Mole - Main CLI entrypoint.' 'VERSION="1.77.0"' > "$HOME/.local/bin/mole"
+    printf '%s\n' '#!/bin/bash' '# Lightweight alias to run Mole' > "$HOME/.local/bin/mo"
+    printf '# Mole completions\n' > "$HOME/.config/fish/completions/mole.fish"
+    printf '# Mole completions\n' > "$HOME/.config/fish/completions/mo.fish"
+    cat > "$HOME/.zshrc" << 'RC'
+export KEEP=yes
+# Mole shell completion
+if output="$(mole completion zsh 2>/dev/null)"; then eval "$output"; fi
+eval "$(mo completion zsh)"
+RC
+    find "$HOME/.config/mole" "$HOME/.cache/mole" "$HOME/Library/Logs/mole" "$HOME/.local/bin/mole" "$HOME/.local/bin/mo" \
+        "$HOME/.config/fish/completions" "$HOME/.zshrc" -type f -exec cksum {} + | sort > "$BATS_TEST_TMPDIR/mole-before"
+    [ -s "$BATS_TEST_TMPDIR/mole-before" ] || return 1
 
     run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" PATH="/usr/bin:/bin" MOLE_TEST_MODE=1 /bin/bash --noprofile --norc << 'EOF'
 set -euo pipefail
@@ -233,268 +291,165 @@ sudo() {
     return 0
 }
 export -f start_inline_spinner stop_inline_spinner rm sudo
-printf '\n' | "$PROJECT_ROOT/mole" remove
+printf '\n' | "$PROJECT_ROOT/vole" remove
 EOF
 
-    [ "$status" -eq 0 ]
-    [ ! -f "$HOME/.local/bin/mole" ] || return 1
-    [ ! -f "$HOME/.local/bin/mo" ] || return 1
-    [ ! -d "$HOME/.config/mole" ] || return 1
-    [ ! -d "$HOME/.cache/mole" ] || return 1
-    # The audit logs are the only record of what Mole removed, and Mole Mac
-    # reads the same folder; removing the CLI must not erase them.
-    grep -Fq "REMOVED /tmp/x" "$HOME/Library/Logs/mole/operations.log" || return 1
-    grep -Fq "/tmp/x" "$HOME/Library/Logs/mole/deletions.log" || return 1
-    [[ "$output" == *"Library/Logs/mole (kept, operation history)"* ]] || return 1
-    # Config is user-authored state and must survive in the Trash (#1346).
-    [ -f "$HOME/.Trash/mole-config/whitelist" ] || return 1
-}
-
-@test "remove_mole removes a legacy launcher and its symlink alias" {
-    local iso="$BATS_TEST_TMPDIR/legacy-remove"
-    mkdir -p "$iso/.local/bin"
-    # Released V1.10.0 used this header and the pre-core common.sh location.
-    cat > "$iso/.local/bin/mole" <<'EOF'
-#!/bin/bash
-# Mole - Main Entry Point
-source "$SCRIPT_DIR/lib/common.sh"
-VERSION="1.10.0"
-EOF
-    ln -s mole "$iso/.local/bin/mo"
-    run env HOME="$iso" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_MODE=1 MOLE_TEST_NO_AUTH=1 \
-        /bin/bash --noprofile --norc <<'EOF'
-set -euo pipefail
-source "$PROJECT_ROOT/lib/core/common.sh"
-source "$PROJECT_ROOT/lib/manage/remove.sh"
-drain_pending_input() { :; }
-remove_mole false < <(printf '\n')
-EOF
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    [ ! -e "$iso/.local/bin/mole" ] || return 1
-    [ ! -L "$iso/.local/bin/mo" ]
+    # The link goes; the program it pointed at is never deleted.
+    [[ ! -e "$HOME/.local/bin/vole" && ! -L "$HOME/.local/bin/vole" ]] || return 1
+    [ -f "$PROJECT_ROOT/vole" ] || return 1
+    [ -f "$PROJECT_ROOT/lib/core/common.sh" ] || return 1
+    [ ! -d "$HOME/.config/vole" ] || return 1
+    [ ! -d "$HOME/.cache/vole" ] || return 1
+    [ ! -d "$HOME/Library/Logs/vole" ] || return 1
+    # Settings and the audit logs are the two things nothing can rebuild, so
+    # they are moved to the Trash (#1346), with the run's own rows inside.
+    [ -f "$HOME/.Trash/vole-config/whitelist" ] || return 1
+    grep -Fq "REMOVED /tmp/x" "$HOME/.Trash/vole-logs/operations.log" || return 1
+    grep -Fq "/tmp/x" "$HOME/.Trash/vole-logs/deletions.log" || return 1
+    grep -Fq "REMOVED $HOME/.local/bin/vole (command-line link)" "$HOME/.Trash/vole-logs/operations.log" || return 1
+    grep -Fq "REMOVED $HOME/.cache/vole (cache)" "$HOME/.Trash/vole-logs/operations.log" || return 1
+    [[ "$output" == *"move"*"to the Trash"* ]] || { echo "$output"; return 1; }
+    # Byte for byte, nothing of Mole's changed and nothing of Mole's is named.
+    find "$HOME/.config/mole" "$HOME/.cache/mole" "$HOME/Library/Logs/mole" "$HOME/.local/bin/mole" "$HOME/.local/bin/mo" \
+        "$HOME/.config/fish/completions" "$HOME/.zshrc" -type f -exec cksum {} + | sort > "$BATS_TEST_TMPDIR/mole-after"
+    cmp "$BATS_TEST_TMPDIR/mole-before" "$BATS_TEST_TMPDIR/mole-after" || { diff "$BATS_TEST_TMPDIR/mole-before" "$BATS_TEST_TMPDIR/mole-after"; return 1; }
+    [[ "$output" != *"/mole"* && "$output" != *"/mo"$'\n'* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *"brew"* ]]
 }
 
 @test "remove_mole rechecks launcher ownership after confirmation" {
-    local iso="$BATS_TEST_TMPDIR/changed-remove"
-    mkdir -p "$iso/.local/bin"
-    cp "$PROJECT_ROOT/mole" "$iso/.local/bin/mole"
-    cp "$PROJECT_ROOT/mo" "$iso/.local/bin/mo"
-    run env HOME="$iso" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_MODE=1 MOLE_TEST_NO_AUTH=1 \
-        /bin/bash --noprofile --norc <<'EOF'
+    # The link is listed, then replaced while the prompt waits: first by a
+    # link to some other program, then by a regular file. Neither may go.
+    local shape iso
+    for shape in relinked replaced; do
+        iso="$BATS_TEST_TMPDIR/changed-remove-$shape"
+        mkdir -p "$iso/.local/bin" "$iso/elsewhere"
+        printf '%s\n' '#!/bin/bash' '# unrelated replacement' > "$iso/elsewhere/tool"
+        ln -s "$PROJECT_ROOT/vole" "$iso/.local/bin/vole"
+        run env HOME="$iso" PROJECT_ROOT="$PROJECT_ROOT" SHAPE="$shape" MOLE_TEST_MODE=1 MOLE_TEST_NO_AUTH=1 \
+            /bin/bash --noprofile --norc <<'EOF'
 set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/manage/remove.sh"
-drain_pending_input() { printf '%s\n' '#!/bin/bash' '# unrelated replacement' > "$HOME/.local/bin/mo"; }
+SCRIPT_PATH="$PROJECT_ROOT/vole"
+SCRIPT_DIR="$PROJECT_ROOT"
+drain_pending_input() {
+    /bin/rm -f "$HOME/.local/bin/vole"
+    if [[ "$SHAPE" == relinked ]]; then
+        ln -s "$HOME/elsewhere/tool" "$HOME/.local/bin/vole"
+    else
+        cp "$HOME/elsewhere/tool" "$HOME/.local/bin/vole"
+    fi
+}
 remove_mole false < <(printf '\n')
 EOF
-    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    [ ! -e "$iso/.local/bin/mole" ] || return 1
-    grep -q 'unrelated replacement' "$iso/.local/bin/mo"
-}
-
-# Dry-run remove_mole against a fixture HOME in the UTF-8 locale a macOS
-# Terminal gives users. Leaves the result in $status and $output.
-remove_dry_run_utf8() {
-    run env HOME="$1" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_MODE=1 MOLE_TEST_NO_AUTH=1 \
-        LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 /bin/bash --noprofile --norc <<'EOF'
-set -euo pipefail
-source "$PROJECT_ROOT/lib/core/common.sh"
-source "$PROJECT_ROOT/lib/manage/remove.sh"
-remove_mole true
-EOF
-}
-
-@test "remove_mole lists a launcher installed under a non-ASCII config path (UTF-8 locale)" {
-    # U+4E09 and U+00C9 carry UTF-8 continuation bytes in 0x80-0x9F, which bash
-    # 3.2 printf %q writes in a UTF-8 locale as a raw lead byte plus a \NNN
-    # escape. The pinned line was then invalid UTF-8 and awk refused the whole
-    # launcher, so remove kept mole and still reported success. The ASCII case
-    # is the control.
-    local name iso config_dir launcher pinned loc
-    for name in ascii utf8; do
-        iso="$BATS_TEST_TMPDIR/pin-$name"
-        mkdir -p "$iso/source" "$iso/.local/bin"
-        cp "$PROJECT_ROOT/mole" "$PROJECT_ROOT/mo" "$iso/source/"
-        if [[ "$name" == utf8 ]]; then
-            config_dir="$iso/三/É"
-        else
-            config_dir="$iso/config"
-        fi
-        mkdir -p "$config_dir"
-
-        run env HOME="$iso" PROJECT_ROOT="$PROJECT_ROOT" PIN_CONFIG="$config_dir" \
-            LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 /bin/bash --noprofile --norc <<'EOF'
-set -euo pipefail
-mole_source_installer
-SOURCE_DIR="$HOME/source"
-INSTALL_DIR="$HOME/.local/bin"
-CONFIG_DIR="$PIN_CONFIG"
-mkdir -p "$CONFIG_DIR/bin" "$CONFIG_DIR/lib"
-resolve_source_dir() { :; }
-needs_sudo() { return 1; }
-maybe_sudo() { "$@"; }
-download_binary() { return 0; }
-install_files
-EOF
-        [ "$status" -eq 0 ] || { echo "install failed ($name): $output"; return 1; }
-
-        launcher="$iso/.local/bin/mole"
-        [ "$(LC_ALL=C grep -c '^SCRIPT_DIR=' "$launcher")" -eq 1 ] || return 1
-        # The pinned line stays pure ASCII, so no locale can misread it.
-        LC_ALL=C /usr/bin/awk '/^SCRIPT_DIR=/ { if ($0 ~ /[^ -~]/) bad = 1 } END { exit bad }' "$launcher" ||
-            { echo "pinned line is not ASCII ($name)"; return 1; }
-        # The launcher still resolves the exact directory, in either locale.
-        pinned=$(LC_ALL=C /usr/bin/awk '/^SCRIPT_DIR=/ { print; exit }' "$launcher")
-        for loc in en_US.UTF-8 C; do
-            # shellcheck disable=SC2016  # The child shell expands these from its environment.
-            run env LC_ALL="$loc" PINNED="$pinned" /bin/bash --noprofile --norc -c 'eval "$PINNED"; printf "%s" "$SCRIPT_DIR"'
-            [ "$status" -eq 0 ] || return 1
-            [ "$output" == "$config_dir" ] || { echo "pin resolved to '$output' ($name, $loc)"; return 1; }
-        done
-
-        remove_dry_run_utf8 "$iso"
-        [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-        [[ "$output" == *"Would remove: $iso/.local/bin/mole"* ]] || { echo "mole not listed ($name): $output"; return 1; }
-        [[ "$output" == *"Would remove: $iso/.local/bin/mo"* ]] || return 1
+        [ "$status" -eq 0 ] || { echo "$shape: $output"; return 1; }
+        [[ "$output" == *"$iso/.local/bin/vole"* ]] || { echo "$shape: link was never listed: $output"; return 1; }
+        grep -q 'unrelated replacement' "$iso/.local/bin/vole" || { echo "$shape: replacement removed"; return 1; }
+        grep -q 'unrelated replacement' "$iso/elsewhere/tool" || return 1
     done
-}
-
-@test "remove_mole recognizes a launcher already pinned with invalid UTF-8 (UTF-8 locale)" {
-    # Launchers pinned by a UTF-8 printf %q keep this hybrid on disk until their
-    # next update, so recognition cannot depend on the installer fix. The plain
-    # pin is the control.
-    local name iso
-    for name in plain hybrid; do
-        iso="$BATS_TEST_TMPDIR/hybrid-$name"
-        mkdir -p "$iso/.local/bin"
-        {
-            printf '%s\n' '#!/bin/bash' '# Mole - Main CLI entrypoint.'
-            if [[ "$name" == hybrid ]]; then
-                # shellcheck disable=SC2016 # The pinned line is data, not an expansion.
-                printf 'SCRIPT_DIR=$'\''%s/\344\270\\211'\''\n' "$iso"
-            else
-                printf 'SCRIPT_DIR=%s/config\n' "$iso"
-            fi
-            # shellcheck disable=SC2016  # The launcher expands $SCRIPT_DIR when it runs.
-            printf '%s\n' 'source "$SCRIPT_DIR/lib/core/common.sh"' 'VERSION="1.59.0"'
-        } > "$iso/.local/bin/mole"
-
-        remove_dry_run_utf8 "$iso"
-        [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-        [[ "$output" == *"Would remove: $iso/.local/bin/mole"* ]] || { echo "mole not listed ($name): $output"; return 1; }
-    done
+    [ -f "$PROJECT_ROOT/vole" ]
 }
 
 @test "remove_mole preserves custom config and unrelated default settings (#1589)" {
+    # Vole has one reserved settings folder. A MOLE_CONFIG_DIR in the
+    # environment, or a program tree inside a shared folder such as ~/.local,
+    # never widens what remove takes: only the three fixed folders go.
     local iso="$HOME/custom-remove"
     mkdir -p "$iso/.local/bin" "$iso/.local/lib/core" "$iso/.local/lib/python3"
-    mkdir -p "$iso/.config/mole"
-    cp "$PROJECT_ROOT/mole" "$iso/.local/bin/mole"
-    cp "$PROJECT_ROOT/mo" "$iso/.local/bin/mo"
-    touch "$iso/.local/lib/core/common.sh" "$iso/.local/install_channel"
+    mkdir -p "$iso/.config/vole" "$iso/.config/other-tool"
+    ln -s "$PROJECT_ROOT/vole" "$iso/.local/bin/vole"
+    touch "$iso/.local/lib/core/common.sh"
     echo foreign > "$iso/.local/bin/other-tool"
     echo foreign > "$iso/.local/lib/python3/user-data"
     echo custom > "$iso/.local/whitelist"
-    echo default > "$iso/.config/mole/whitelist"
+    echo default > "$iso/.config/vole/whitelist"
+    echo other > "$iso/.config/other-tool/settings"
 
     run env HOME="$iso" PROJECT_ROOT="$PROJECT_ROOT" PATH="/usr/bin:/bin" MOLE_TEST_MODE=1 \
         MOLE_CONFIG_DIR="$iso/.local" /bin/bash --noprofile --norc << 'EOF'
 set -euo pipefail
-printf '\n' | "$PROJECT_ROOT/mole" remove
+printf '\n' | "$PROJECT_ROOT/vole" remove
 EOF
 
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     [ -f "$iso/.local/bin/other-tool" ] || return 1
     [ -f "$iso/.local/lib/python3/user-data" ] || return 1
+    [ -f "$iso/.local/lib/core/common.sh" ] || return 1
     [ -f "$iso/.local/whitelist" ] || return 1
-    [ -f "$iso/.config/mole/whitelist" ] || return 1
-    [ ! -e "$iso/.local/bin/mole" ] || return 1
-    [[ "$output" == *"$iso/.local (kept for manual review)"* ]]
+    [ -f "$iso/.config/other-tool/settings" ] || return 1
+    [[ ! -e "$iso/.local/bin/vole" && ! -L "$iso/.local/bin/vole" ]] || return 1
+    # The reserved folder is the only settings folder that moves, and it moves
+    # to the Trash, never to deletion.
+    [ ! -e "$iso/.config/vole" ] || return 1
+    [ -f "$iso/.Trash/vole-config/whitelist" ] || return 1
+    [[ "$output" != *"$iso/.local (to Trash)"* && "$output" != *"Would move to Trash: $iso/.local"* ]]
 }
 
 @test "remove_mole custom config preview never promises a whole-directory move (#1589)" {
     local iso="$HOME/custom-preview"
-    local custom="$iso/Library/Application Support/mole"
-    mkdir -p "$iso/.local/bin" "$custom/lib/core" "$iso/.config/mole"
-    cp "$PROJECT_ROOT/mole" "$iso/.local/bin/mole"
+    local custom="$iso/Library/Application Support/vole"
+    mkdir -p "$iso/.local/bin" "$custom/lib/core" "$iso/.config/vole"
+    ln -s "$PROJECT_ROOT/vole" "$iso/.local/bin/vole"
     touch "$custom/lib/core/common.sh"
     echo custom > "$custom/whitelist"
-    echo default > "$iso/.config/mole/whitelist"
+    echo default > "$iso/.config/vole/whitelist"
 
     run env HOME="$iso" PROJECT_ROOT="$PROJECT_ROOT" PATH="/usr/bin:/bin" MOLE_TEST_MODE=1 \
-        MOLE_CONFIG_DIR="$custom" /bin/bash "$PROJECT_ROOT/mole" remove --dry-run
+        MOLE_CONFIG_DIR="$custom" /bin/bash "$PROJECT_ROOT/vole" remove --dry-run
 
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    [[ "$output" == *"$custom (kept for manual review)"* ]] || return 1
-    [[ "$output" != *"Would move to Trash:"* ]] || return 1
-    [ -f "$iso/.local/bin/mole" ] || return 1
+    # Only the reserved folder is offered; the other root is not mentioned.
+    [[ "$output" == *"Would move to Trash: $iso/.config/vole"* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *"$custom"* ]] || { echo "$output"; return 1; }
+    [ -L "$iso/.local/bin/vole" ] || return 1
     [ -f "$custom/whitelist" ] || return 1
-    [ -f "$iso/.config/mole/whitelist" ]
-}
-
-@test "remove config resolution distinguishes pinned installs from source and Homebrew" {
-    run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc << 'EOF'
-set -euo pipefail
-source "$PROJECT_ROOT/lib/manage/remove.sh"
-is_homebrew_install() { return 1; }
-unset MOLE_CONFIG_DIR
-SCRIPT_PATH="$PROJECT_ROOT/mole"
-SCRIPT_DIR="$PROJECT_ROOT"
-printf 'SOURCE=%s\n' "$(_remove_config_dir)"
-SCRIPT_PATH="$HOME/.local/bin/mole"
-SCRIPT_DIR="$HOME/custom-config"
-printf 'CUSTOM=%s\n' "$(_remove_config_dir)"
-SCRIPT_PATH="$HOME/custom-config/mole"
-printf 'COLOCATED=%s\n' "$(_remove_config_dir)"
-is_homebrew_install() { return 0; }
-printf 'BREW=%s\n' "$(_remove_config_dir)"
-EOF
-    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    [[ "$output" == *"SOURCE=$HOME/.config/mole"* ]] || return 1
-    [[ "$output" == *"CUSTOM=$HOME/custom-config"* ]] || return 1
-    [[ "$output" == *"COLOCATED=$HOME/custom-config"* ]] || return 1
-    [[ "$output" == *"BREW=$HOME/.config/mole"* ]]
+    [ -f "$iso/.config/vole/whitelist" ]
 }
 
 @test "remove_mole dry-run keeps manual binaries and caches" {
+    reset_remove_home
     mkdir -p "$HOME/.local/bin"
-    cp "$PROJECT_ROOT/mole" "$HOME/.local/bin/mole"
-    cp "$PROJECT_ROOT/mo" "$HOME/.local/bin/mo"
-    mkdir -p "$HOME/.config/mole" "$HOME/.cache/mole" "$HOME/Library/Logs/mole"
+    ln -s "$PROJECT_ROOT/vole" "$HOME/.local/bin/vole"
+    mkdir -p "$HOME/.config/vole" "$HOME/.cache/vole" "$HOME/Library/Logs/vole"
 
     run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" PATH="/usr/bin:/bin" MOLE_TEST_MODE=1 /bin/bash --noprofile --norc << 'EOF'
 set -euo pipefail
 start_inline_spinner() { :; }
 stop_inline_spinner() { :; }
 export -f start_inline_spinner stop_inline_spinner
-printf '\n' | "$PROJECT_ROOT/mole" remove --dry-run
+printf '\n' | "$PROJECT_ROOT/vole" remove --dry-run
 EOF
 
     [ "$status" -eq 0 ]
     [[ "$output" == *"DRY RUN MODE"* ]] || return 1
-    [ -f "$HOME/.local/bin/mole" ]
-    [ -f "$HOME/.local/bin/mo" ]
-    [ -d "$HOME/.config/mole" ]
-    [ -d "$HOME/.cache/mole" ]
-    [ -d "$HOME/Library/Logs/mole" ]
-    [[ "$output" == *"Library/Logs/mole (kept, operation history)"* ]] || return 1
-    [[ "$output" != *"Would remove: $HOME/Library/Logs/mole"* ]] || return 1
+    [ -L "$HOME/.local/bin/vole" ]
+    [ -d "$HOME/.config/vole" ]
+    [ -d "$HOME/.cache/vole" ]
+    [ -d "$HOME/Library/Logs/vole" ]
+    [ ! -e "$HOME/.Trash/vole-config" ]
+    [ ! -e "$HOME/.Trash/vole-logs" ]
+    # The preview names exactly what the real run takes, and how.
+    [[ "$output" == *"Would remove: $HOME/.local/bin/vole"* ]] || return 1
+    [[ "$output" == *"Would remove: $HOME/.cache/vole"* ]] || return 1
+    [[ "$output" == *"Would move to Trash: $HOME/.config/vole"* ]] || return 1
+    [[ "$output" == *"Would move to Trash: $HOME/Library/Logs/vole"* ]] || return 1
+    [[ "$output" == *"no changes made"* ]] || return 1
 }
 
 @test "remove_mole test mode ignores PATH installs outside test HOME" {
-    mkdir -p "$HOME/.local/bin" "$HOME/.config/mole" "$HOME/.cache/mole" "$HOME/Library/Logs/mole"
-    cp "$PROJECT_ROOT/mole" "$HOME/.local/bin/mole"
-    cp "$PROJECT_ROOT/mo" "$HOME/.local/bin/mo"
+    reset_remove_home
+    mkdir -p "$HOME/.local/bin" "$HOME/.config/vole" "$HOME/.cache/vole" "$HOME/Library/Logs/vole"
+    ln -s "$PROJECT_ROOT/vole" "$HOME/.local/bin/vole"
 
-    # Executable genuine launchers first on PATH: empty or non-executable files
-    # are invisible to command -v, so they could not tell a skipped lookup from
-    # a lookup whose result was ignored.
+    # A genuine link to this copy first on PATH: command -v would find it, so
+    # a skipped lookup and a lookup whose result was ignored look different.
     fake_global_bin="$(mktemp -d "${BATS_TEST_DIRNAME}/tmp-remove-path.XXXXXX")"
-    cp "$PROJECT_ROOT/mole" "$fake_global_bin/mole"
-    cp "$PROJECT_ROOT/mo" "$fake_global_bin/mo"
-    chmod +x "$fake_global_bin/mole" "$fake_global_bin/mo"
+    ln -s "$PROJECT_ROOT/vole" "$fake_global_bin/vole"
     cat > "$fake_global_bin/brew" << 'EOF'
 #!/bin/bash
+touch "$HOME/BREW_RAN"
 exit 0
 EOF
     chmod +x "$fake_global_bin/brew"
@@ -504,34 +459,35 @@ set -euo pipefail
 start_inline_spinner() { :; }
 stop_inline_spinner() { :; }
 export -f start_inline_spinner stop_inline_spinner
-printf '\n' | "$PROJECT_ROOT/mole" remove --dry-run
+printf '\n' | "$PROJECT_ROOT/vole" remove --dry-run
 EOF
 
+    local link_kept=false
+    [[ -L "$fake_global_bin/vole" ]] && link_kept=true
     rm -rf "$fake_global_bin"
 
     [ "$status" -eq 0 ]
-    [[ "$output" == *"$HOME/.local/bin/mole"* ]] || return 1
-    [[ "$output" == *"$HOME/.local/bin/mo"* ]] || return 1
-    [[ "$output" != *"$fake_global_bin/mole"* ]] || return 1
-    [[ "$output" != *"$fake_global_bin/mo"* ]] || return 1
-    [[ "$output" != *"brew uninstall --force mole"* ]]
+    [[ "$link_kept" == true ]] || return 1
+    [[ "$output" == *"$HOME/.local/bin/vole"* ]] || return 1
+    [[ "$output" != *"$fake_global_bin/vole"* ]] || return 1
+    # Vole's remove never runs a package manager.
+    [ ! -e "$HOME/BREW_RAN" ] || return 1
+    [[ "$output" != *"brew"* ]]
 }
 
 @test "remove_mole PATH discovery lists genuine launchers and never foreign commands" {
-    # Outside test mode command -v feeds the preview. A foreign executable named
-    # mo or mole that wins the PATH lookup must be neither listed nor run, and a
-    # genuine launcher in a directory no fallback path covers is the control.
+    # Outside test mode command -v feeds the preview. A foreign executable
+    # named vole that wins the PATH lookup must be neither listed nor run, and
+    # a link to this copy in a directory no fallback path covers is the
+    # control.
     local iso="$BATS_TEST_TMPDIR/path-discovery"
     local foreign="$iso/foreign-bin" genuine="$iso/genuine-bin"
-    local name first_on_path lookup_path
+    local first_on_path lookup_path
     mkdir -p "$iso" "$foreign" "$genuine"
-    for name in mo mole; do
-        # shellcheck disable=SC2016 # The fixture script expands its own HOME.
-        printf '%s\n' '#!/bin/bash' 'touch "$HOME/EXECUTED"' > "$foreign/$name"
-        chmod +x "$foreign/$name"
-        cp "$PROJECT_ROOT/$name" "$genuine/$name"
-        chmod +x "$genuine/$name"
-    done
+    # shellcheck disable=SC2016 # The fixture script expands its own HOME.
+    printf '%s\n' '#!/bin/bash' 'touch "$HOME/EXECUTED"' > "$foreign/vole"
+    chmod +x "$foreign/vole"
+    ln -s "$PROJECT_ROOT/vole" "$genuine/vole"
 
     for first_on_path in foreign genuine; do
         if [[ "$first_on_path" == foreign ]]; then
@@ -544,18 +500,19 @@ EOF
 set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/manage/remove.sh"
-is_homebrew_install() { return 1; }
-brew_mole_formula_installed() { return 1; }
+SCRIPT_PATH="$PROJECT_ROOT/vole"
+SCRIPT_DIR="$PROJECT_ROOT"
 remove_mole true
 EOF
         [ "$status" -eq 0 ] || { echo "$output"; return 1; }
         [ ! -e "$iso/EXECUTED" ] || { echo "foreign command ran ($first_on_path first)"; return 1; }
         [[ "$output" != *"Would remove: $foreign/"* ]] || { echo "foreign listed ($first_on_path first): $output"; return 1; }
         if [[ "$first_on_path" == genuine ]]; then
-            [[ "$output" == *"Would remove: $genuine/mole"* ]] || { echo "genuine mole not listed: $output"; return 1; }
-            printf '%s\n' "$output" | grep -Eq "Would remove: $genuine/mo([^l]|\$)" || { echo "genuine mo not listed: $output"; return 1; }
+            [[ "$output" == *"Would remove: $genuine/vole"* ]] || { echo "genuine vole not listed: $output"; return 1; }
         fi
     done
+    [ -f "$foreign/vole" ] || return 1
+    [ -L "$genuine/vole" ]
 }
 
 @test "match_apps_by_name finds exact match case-insensitively" {
@@ -2751,7 +2708,7 @@ guard_body=$(declare -f uninstall_app_path_is_listable)
 uninstall_app_path_is_listable() { return 0; }
 before=$(menu_paths)
 eval "$guard_body"
-rm -rf "$HOME/.cache/mole"
+rm -rf "$HOME/.cache/vole"
 
 cold=$(menu_paths)
 warm=$(menu_paths)
@@ -4220,25 +4177,6 @@ EOF
     [ "$output" = 'scratch-reclaimed' ]
 }
 
-@test "Nix self-removal refuses before discovery in normal and dry-run mode" {
-    for dry_run in false true; do
-        run env DRY_RUN="$dry_run" /bin/bash <<'SCRIPT'
-set -euo pipefail
-source "$PROJECT_ROOT/lib/core/common.sh"
-source "$PROJECT_ROOT/lib/manage/update.sh"
-source "$PROJECT_ROOT/lib/manage/remove.sh"
-SCRIPT_DIR=/nix/store/0123456789-mole/share/mole
-_remove_config_dir() { touch "$HOME/discovery-called"; }
-ensure_sudo_session() { touch "$HOME/auth-called"; return 97; }
-remove_mole "$DRY_RUN"
-SCRIPT
-        [ "$status" -eq 1 ] || { echo "$output"; return 1; }
-        [[ "$output" == *'nix profile remove mole'* ]] || return 1
-        [ ! -e "$HOME/discovery-called" ] || return 1
-        [ ! -e "$HOME/auth-called" ] || return 1
-    done
-}
-
 @test "by-name uninstall shows the batch preview once instead of a pre-scan prompt" {
     run env NO_COLOR=1 HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" TERM="xterm-256color" /bin/bash --noprofile --norc << 'EOF'
 set -euo pipefail
@@ -4438,26 +4376,28 @@ INNER
 }
 
 @test "remove_mole clears shell completion integration and follows rc symlinks" {
+    reset_remove_home
     mkdir -p "$HOME/.local/bin" "$HOME/dotfiles" "$HOME/.config/fish/completions"
-    cp "$PROJECT_ROOT/mole" "$HOME/.local/bin/mole"
-    cp "$PROJECT_ROOT/mo" "$HOME/.local/bin/mo"
+    ln -s "$PROJECT_ROOT/vole" "$HOME/.local/bin/vole"
     cat > "$HOME/.zshrc" << 'RC'
 # user zsh setting
-# Mole shell completion
-if output="$(mole completion zsh 2>/dev/null)"; then eval "$output"; fi
+# Vole shell completion
+if output="$(vole completion zsh 2>/dev/null)"; then eval "$output"; fi
 export PATH="$HOME/.local/bin:$PATH"
 RC
     cat > "$HOME/dotfiles/bashrc" << 'RC'
 # user bash setting
-# Mole shell completion
-if output="$(mole completion bash 2>/dev/null)"; then eval "$output"; fi
+# Vole shell completion
+if output="$(vole completion bash 2>/dev/null)"; then eval "$output"; fi
 RC
     ln -s dotfiles/bashrc "$HOME/.bashrc"
     cat > "$HOME/.config/fish/config.fish" << 'RC'
 # user fish setting
-# Mole shell completion
-set -l output (mole completion fish 2>/dev/null); and echo "$output" | source
+# Vole shell completion
+set -l output (vole completion fish 2>/dev/null); and echo "$output" | source
 RC
+    printf '# generated\n# Vole completions for vole\n' > "$HOME/.config/fish/completions/vole.fish"
+    # Mole's own Fish files sit in the same folder and must stay.
     printf '# generated\n# Mole completions for mole\n' > "$HOME/.config/fish/completions/mole.fish"
     printf '# generated\nsource %s\n' "$HOME/.config/fish/completions/mole.fish" > "$HOME/.config/fish/completions/mo.fish"
 
@@ -4474,40 +4414,43 @@ EOF
         echo "$output"
         return 1
     }
-    ! grep -Fq 'Mole shell completion' "$HOME/.zshrc" || return 1
+    ! grep -Fq 'Vole shell completion' "$HOME/.zshrc" || return 1
     grep -Fq '# user zsh setting' "$HOME/.zshrc" || return 1
     grep -Fq "export PATH=\"\$HOME/.local/bin:\$PATH\"" "$HOME/.zshrc" || return 1
     [ -L "$HOME/.bashrc" ] || return 1
-    ! grep -Fq 'Mole shell completion' "$HOME/dotfiles/bashrc" || return 1
+    ! grep -Fq 'Vole shell completion' "$HOME/dotfiles/bashrc" || return 1
     grep -Fq '# user bash setting' "$HOME/dotfiles/bashrc" || return 1
-    ! grep -Fq 'Mole shell completion' "$HOME/.config/fish/config.fish" || return 1
+    ! grep -Fq 'Vole shell completion' "$HOME/.config/fish/config.fish" || return 1
     ! grep -Fq 'completion fish' "$HOME/.config/fish/config.fish" || return 1
     grep -Fq '# user fish setting' "$HOME/.config/fish/config.fish" || return 1
-    [ ! -e "$HOME/.config/fish/completions/mole.fish" ] || return 1
-    [ ! -e "$HOME/.config/fish/completions/mo.fish" ] || return 1
+    [ ! -e "$HOME/.config/fish/completions/vole.fish" ] || return 1
+    [ -f "$HOME/.config/fish/completions/mole.fish" ] || return 1
+    [ -f "$HOME/.config/fish/completions/mo.fish" ] || return 1
     [[ "$output" == *"Removed shell completion"* ]] || return 1
 }
 
 @test "remove_mole preserves multi-level rc links and unrelated completion tools" {
-    mkdir -p "$HOME/.local/bin" "$HOME/dotfiles" "$HOME/.config/fish/completions" "$HOME/.cache/mole" "$HOME/Library/Logs/mole"
+    reset_remove_home
+    mkdir -p "$HOME/.local/bin" "$HOME/dotfiles" "$HOME/.config/fish/completions" "$HOME/.cache/vole" "$HOME/Library/Logs/vole"
     rm -f "$HOME/.zshrc" "$HOME/.bashrc" "$HOME/.bash_profile"
-    cp "$PROJECT_ROOT/mole" "$HOME/.local/bin/mole"
-    cp "$PROJECT_ROOT/mo" "$HOME/.local/bin/mo"
+    ln -s "$PROJECT_ROOT/vole" "$HOME/.local/bin/vole"
     cat > "$HOME/dotfiles/real-zshrc" << 'RC'
 # user setting
-# Mole shell completion
-if output="$(mole completion zsh 2>/dev/null)"; then eval "$output"; fi
+# Vole shell completion
+if output="$(vole completion zsh 2>/dev/null)"; then eval "$output"; fi
 gizmo completion zsh
 RC
     ln -s "$HOME/dotfiles/real-zshrc" "$HOME/dotfiles/link-zshrc"
     ln -s dotfiles/link-zshrc "$HOME/.zshrc"
-    printf '# Mole shell completion\n' > "$HOME/.config/fish/completions/mole.fish"
+    printf '# Vole shell completion\n' > "$HOME/.config/fish/completions/vole.fish"
 
     run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_MODE=1 MOLE_TEST_NO_AUTH=1 \
         /bin/bash --noprofile --norc << 'EOF'
 set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/manage/remove.sh"
+SCRIPT_PATH="$PROJECT_ROOT/vole"
+SCRIPT_DIR="$PROJECT_ROOT"
 drain_pending_input() { :; }
 remove_mole false < <(printf '\n')
 EOF
@@ -4518,26 +4461,28 @@ EOF
     }
     [ -L "$HOME/.zshrc" ] || return 1
     [ -L "$HOME/dotfiles/link-zshrc" ] || return 1
-    ! grep -Fq 'Mole shell completion' "$HOME/dotfiles/real-zshrc" || return 1
+    ! grep -Fq 'Vole shell completion' "$HOME/dotfiles/real-zshrc" || return 1
     grep -Fq 'gizmo completion zsh' "$HOME/dotfiles/real-zshrc" || return 1
-    ! grep -Fq 'Mole shell completion' "$HOME/.config/fish/completions/mole.fish" 2> /dev/null || return 1
-    [ ! -e "$HOME/.config/fish/completions/mole.fish" ] || return 1
-    grep -Fq "REMOVED $HOME/.zshrc (shell completion)" "$HOME/Library/Logs/mole/operations.log" || return 1
-    grep -Fq "REMOVED $HOME/.config/fish/completions/mole.fish (fish completion)" "$HOME/Library/Logs/mole/operations.log" || return 1
-    grep -Fq "REMOVED $HOME/.cache/mole (cache)" "$HOME/Library/Logs/mole/operations.log" || return 1
-    grep -Fq "REMOVED $HOME/.local/bin/mole (launcher)" "$HOME/Library/Logs/mole/operations.log" || return 1
-    grep -Fq "REMOVED $HOME/.local/bin/mo (launcher)" "$HOME/Library/Logs/mole/operations.log" || return 1
+    ! grep -Fq 'Vole shell completion' "$HOME/.config/fish/completions/vole.fish" 2> /dev/null || return 1
+    [ ! -e "$HOME/.config/fish/completions/vole.fish" ] || return 1
+    # The run's rows travel to the Trash with the log folder they were written to.
+    [ ! -e "$HOME/Library/Logs/vole" ] || return 1
+    grep -Fq "REMOVED $HOME/.zshrc (shell completion)" "$HOME/.Trash/vole-logs/operations.log" || return 1
+    grep -Fq "REMOVED $HOME/.config/fish/completions/vole.fish (fish completion)" "$HOME/.Trash/vole-logs/operations.log" || return 1
+    grep -Fq "REMOVED $HOME/.cache/vole (cache)" "$HOME/.Trash/vole-logs/operations.log" || return 1
+    grep -Fq "REMOVED $HOME/.local/bin/vole (command-line link)" "$HOME/.Trash/vole-logs/operations.log" || return 1
 }
 
 @test "remove_mole dry run lists shell completion without deleting it" {
+    reset_remove_home
     mkdir -p "$HOME/.local/bin" "$HOME/.config/fish/completions"
     rm -f "$HOME/.zshrc" "$HOME/.bashrc" "$HOME/.bash_profile"
-    cp "$PROJECT_ROOT/mole" "$HOME/.local/bin/mole"
+    ln -s "$PROJECT_ROOT/vole" "$HOME/.local/bin/vole"
     cat > "$HOME/.zshrc" << 'RC'
-# Mole shell completion
-if output="$(mole completion zsh 2>/dev/null)"; then eval "$output"; fi
+# Vole shell completion
+if output="$(vole completion zsh 2>/dev/null)"; then eval "$output"; fi
 RC
-    printf '# generated\n' > "$HOME/.config/fish/completions/mole.fish"
+    printf '# generated\n' > "$HOME/.config/fish/completions/vole.fish"
 
     run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_MODE=1 MOLE_TEST_NO_AUTH=1 \
         /bin/bash --noprofile --norc << 'EOF'
@@ -4551,19 +4496,20 @@ EOF
         echo "$output"
         return 1
     }
-    grep -Fq '# Mole shell completion' "$HOME/.zshrc" || return 1
-    [ -e "$HOME/.config/fish/completions/mole.fish" ] || return 1
+    grep -Fq '# Vole shell completion' "$HOME/.zshrc" || return 1
+    [ -e "$HOME/.config/fish/completions/vole.fish" ] || return 1
     [[ "$output" == *"shell completion"* ]] || return 1
-    [ -f "$HOME/.local/bin/mole" ] || return 1
+    [ -L "$HOME/.local/bin/vole" ] || return 1
 }
 
 @test "remove_mole names each shell completion file it cannot clean and exits nonzero" {
+    reset_remove_home
     mkdir -p "$HOME/.local/bin"
     rm -f "$HOME/.zshrc" "$HOME/.bashrc" "$HOME/.bash_profile"
-    cp "$PROJECT_ROOT/mole" "$HOME/.local/bin/mole"
+    ln -s "$PROJECT_ROOT/vole" "$HOME/.local/bin/vole"
     cat > "$HOME/.zshrc" << 'RC'
-# Mole shell completion
-if output="$(mole completion zsh 2>/dev/null)"; then eval "$output"; fi
+# Vole shell completion
+if output="$(vole completion zsh 2>/dev/null)"; then eval "$output"; fi
 RC
 
     run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_MODE=1 MOLE_TEST_NO_AUTH=1 \
@@ -4587,7 +4533,7 @@ EOF
         return 1
     }
     [[ "$output" == *"Could not remove shell completion from $HOME/.zshrc"* ]] || return 1
-    grep -Fq '# Mole shell completion' "$HOME/.zshrc" || return 1
+    grep -Fq '# Vole shell completion' "$HOME/.zshrc" || return 1
 }
 
 @test "batch preview display names are terminal-safe" {
@@ -4674,19 +4620,19 @@ EOF
 
 @test "completion removal preserves quoted and mixed commands byte for byte" {
     cat > "$HOME/expected-user-lines" <<'RC'
-export NOTE="mo completion zsh"
-alias setup='mo completion zsh; echo keep'
-if command -v mole; then source <(mole completion zsh); export KEEP=yes; fi
+export NOTE="vole completion zsh"
+alias setup='vole completion zsh; echo keep'
+if command -v vole; then source <(vole completion zsh); export KEEP=yes; fi
 # Run mole completion zsh to inspect the script
 RC
     cat "$HOME/expected-user-lines" > "$HOME/.zshrc"
     cat >> "$HOME/.zshrc" <<'RC'
-# Mole shell completion
-if output="$(mole completion zsh 2>/dev/null)"; then eval "$output"; fi
-eval "$(mo completion bash)"
-source <(mole completion zsh)
-set -l output (mo completion fish 2>/dev/null); and echo "$output" | source
-mo completion fish | source
+# Vole shell completion
+if output="$(vole completion zsh 2>/dev/null)"; then eval "$output"; fi
+eval "$(vole completion bash)"
+source <(vole completion zsh)
+set -l output (vole completion fish 2>/dev/null); and echo "$output" | source
+vole completion fish | source
 RC
     run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_NO_AUTH=1 \
         /bin/bash --noprofile --norc <<'EOF'
@@ -4708,8 +4654,8 @@ export KEEP_LAST=yes
 RC
     cat "$iso/expected-zshrc" > "$iso/dotfiles/zshrc"
     cat >> "$iso/dotfiles/zshrc" <<'RC'
-# Mole shell completion
-if output="$(mole completion zsh 2>/dev/null)"; then eval "$output"; fi
+# Vole shell completion
+if output="$(vole completion zsh 2>/dev/null)"; then eval "$output"; fi
 RC
     chmod 640 "$iso/dotfiles/zshrc"
     ln -s dotfiles/zshrc "$iso/.zshrc"
@@ -4726,7 +4672,7 @@ EOF
     [ -L "$iso/.zshrc" ] || return 1
     cmp -s "$iso/expected-zshrc" "$iso/dotfiles/zshrc" || { cat "$iso/dotfiles/zshrc"; return 1; }
     [ "$(/usr/bin/stat -f '%Lp' "$iso/dotfiles/zshrc")" = "640" ] || return 1
-    [[ -z "$(find "$iso/dotfiles" -maxdepth 1 -name '.mole-completion-clean.*')" ]] || return 1
+    [[ -z "$(find "$iso/dotfiles" -maxdepth 1 -name '.vole-completion-clean.*')" ]] || return 1
     [[ "$output" == *"Removed shell completion from $iso/.zshrc"* ]]
 }
 
@@ -4736,8 +4682,8 @@ EOF
     cat > "$iso/expected-zshrc" <<'RC'
 export KEEP_FIRST=yes
 export KEEP_LAST=yes
-# Mole shell completion
-if output="$(mole completion zsh 2>/dev/null)"; then eval "$output"; fi
+# Vole shell completion
+if output="$(vole completion zsh 2>/dev/null)"; then eval "$output"; fi
 RC
     cp "$iso/expected-zshrc" "$iso/dotfiles/zshrc"
     ln -s dotfiles/zshrc "$iso/.zshrc"
@@ -4766,8 +4712,8 @@ EOF
     cmp -s "$iso/expected-zshrc" "$iso/dotfiles/zshrc" || { cat "$iso/dotfiles/zshrc"; return 1; }
     [[ "$output" != *"Removed shell completion"* ]] || { echo "$output"; return 1; }
     [[ "$output" == *"$iso/.zshrc"* ]] || { echo "$output"; return 1; }
-    grep -Fq "$iso/dotfiles/.mole-completion-clean." "$iso/mktemp.log" || { cat "$iso/mktemp.log"; return 1; }
-    [[ -z "$(find "$iso/dotfiles" -maxdepth 1 -name '.mole-completion-clean.*')" ]] || return 1
+    grep -Fq "$iso/dotfiles/.vole-completion-clean." "$iso/mktemp.log" || { cat "$iso/mktemp.log"; return 1; }
+    [[ -z "$(find "$iso/dotfiles" -maxdepth 1 -name '.vole-completion-clean.*')" ]] || return 1
 
     # Case 2: grep stops after a partial copy and exits nonzero (e.g. full disk).
     cat > "$iso/failing-bin/grep" <<'SH'
@@ -4792,17 +4738,17 @@ EOF
     [ "$status" -ne 0 ] || { echo "$output"; return 1; }
     cmp -s "$iso/expected-zshrc" "$iso/dotfiles/zshrc" || { cat "$iso/dotfiles/zshrc"; return 1; }
     [[ "$output" != *"Removed shell completion"* ]] || { echo "$output"; return 1; }
-    [[ -z "$(find "$iso/dotfiles" -maxdepth 1 -name '.mole-completion-clean.*')" ]]
+    [[ -z "$(find "$iso/dotfiles" -maxdepth 1 -name '.vole-completion-clean.*')" ]]
 }
 
 @test "_remove_completion_integration empties a config with only Mole completion lines" {
-    local iso="$BATS_TEST_TMPDIR/remove-only-mole"
+    local iso="$BATS_TEST_TMPDIR/remove-only-vole"
     mkdir -p "$iso" "$iso/readonly-bin"
-    cat > "$iso/expected-only-mole" <<'RC'
-# Mole shell completion
-if output="$(mole completion zsh 2>/dev/null)"; then eval "$output"; fi
+    cat > "$iso/expected-only-vole" <<'RC'
+# Vole shell completion
+if output="$(vole completion zsh 2>/dev/null)"; then eval "$output"; fi
 RC
-    cp "$iso/expected-only-mole" "$iso/.zshrc"
+    cp "$iso/expected-only-vole" "$iso/.zshrc"
     chmod 640 "$iso/.zshrc"
 
     # Unwritable temp file must still fail closed even when no user lines exist.
@@ -4824,7 +4770,7 @@ _remove_completion_integration
 EOF
 
     [ "$status" -ne 0 ] || { echo "$output"; return 1; }
-    cmp -s "$iso/expected-only-mole" "$iso/.zshrc" || { cat "$iso/.zshrc"; return 1; }
+    cmp -s "$iso/expected-only-vole" "$iso/.zshrc" || { cat "$iso/.zshrc"; return 1; }
     [[ "$output" != *"Removed shell completion"* ]] || { echo "$output"; return 1; }
 
     # Normal rewrite (even with noclobber active) cleanly empties the file.
@@ -4845,25 +4791,27 @@ EOF
 
 @test "remove_mole without a terminal exits nonzero and removes nothing" {
     local iso="$BATS_TEST_TMPDIR/no-tty-remove"
-    mkdir -p "$iso/.local/bin" "$iso/.config/mole" "$iso/.cache/mole"
-    cp "$PROJECT_ROOT/mole" "$iso/.local/bin/mole"
-    cp "$PROJECT_ROOT/mo" "$iso/.local/bin/mo"
+    mkdir -p "$iso/.local/bin" "$iso/.config/vole" "$iso/.cache/vole" "$iso/Library/Logs/vole"
+    ln -s "$PROJECT_ROOT/vole" "$iso/.local/bin/vole"
 
     run env -u MOLE_TEST_MODE HOME="$iso" PROJECT_ROOT="$PROJECT_ROOT" \
         /bin/bash --noprofile --norc << 'EOF'
 set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/manage/remove.sh"
+SCRIPT_PATH="$PROJECT_ROOT/vole"
+SCRIPT_DIR="$PROJECT_ROOT"
 drain_pending_input() { :; }
 remove_mole false < /dev/null
 EOF
 
     [ "$status" -ne 0 ] || { echo "$output"; return 1; }
     [[ "$output" == *"interactive terminal"* ]] || { echo "$output"; return 1; }
-    [ -f "$iso/.local/bin/mole" ] || return 1
-    [ -f "$iso/.local/bin/mo" ] || return 1
-    [ -d "$iso/.config/mole" ] || return 1
-    [ -d "$iso/.cache/mole" ] || return 1
+    [ -L "$iso/.local/bin/vole" ] || return 1
+    [ -d "$iso/.config/vole" ] || return 1
+    [ -d "$iso/.cache/vole" ] || return 1
+    [ -d "$iso/Library/Logs/vole" ] || return 1
+    [ ! -e "$iso/.Trash" ]
 }
 
 @test "uninstall summary states Trash bytes without calling them freed" {
@@ -4985,4 +4933,63 @@ INNER
     [ "$status" -eq 0 ] || return 1
     [[ "$output" == *"dry_run=1 delete_mode=trash data=own debug=0"* ]] || return 1
     [[ "$output" == *$'name=<--list>\nname=<--help>\nname=<--permanent>\nname=<--with-data>\nname=<--debug>\nname=<Two words>\nname=<-->'* ]]
+}
+
+@test "completion removal leaves a Mole install's completion lines and Fish files alone" {
+    local iso="$BATS_TEST_TMPDIR/remove-keeps-mole-completion"
+    mkdir -p "$iso/.config/fish/completions"
+    cat > "$iso/expected-zshrc" <<'RC'
+export KEEP=yes
+# Mole shell completion
+if output="$(mole completion zsh 2>/dev/null)"; then eval "$output"; fi
+eval "$(mo completion zsh)"
+source <(mole completion zsh)
+RC
+    cat "$iso/expected-zshrc" > "$iso/.zshrc"
+    cat >> "$iso/.zshrc" <<'RC'
+# Vole shell completion
+if output="$(vole completion zsh 2>/dev/null)"; then eval "$output"; fi
+RC
+    printf '# Mole\n' > "$iso/.config/fish/completions/mole.fish"
+    printf '# Mole\n' > "$iso/.config/fish/completions/mo.fish"
+    printf '# Vole\n' > "$iso/.config/fish/completions/vole.fish"
+
+    run env HOME="$iso" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_NO_AUTH=1 \
+        /bin/bash --noprofile --norc <<'EOF'
+set -euo pipefail
+source "$PROJECT_ROOT/lib/core/common.sh"
+source "$PROJECT_ROOT/lib/manage/remove.sh"
+_remove_completion_integration
+EOF
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    cmp "$iso/expected-zshrc" "$iso/.zshrc" || { cat "$iso/.zshrc"; return 1; }
+    [ -f "$iso/.config/fish/completions/mole.fish" ] || return 1
+    [ -f "$iso/.config/fish/completions/mo.fish" ] || return 1
+    [ ! -e "$iso/.config/fish/completions/vole.fish" ]
+}
+
+@test "remove_mole names the app bundle it runs from and never deletes it" {
+    local bundle="$BATS_TEST_TMPDIR/Vole Test.app"
+    local engine="$bundle/Contents/Resources/engine"
+    local iso="$BATS_TEST_TMPDIR/bundle-remove-home"
+    mkdir -p "$engine" "$iso/.local/bin" "$iso/.config/vole" "$iso/.cache/vole"
+    cp "$PROJECT_ROOT/vole" "$engine/vole"
+    chmod +x "$engine/vole"
+    ln -s "$PROJECT_ROOT/lib" "$engine/lib"
+    ln -s "$PROJECT_ROOT/bin" "$engine/bin"
+    ln -s "$engine/vole" "$iso/.local/bin/vole"
+
+    run env HOME="$iso" PATH="/usr/bin:/bin" VOLE_LINK="$iso/.local/bin/vole" MOLE_TEST_MODE=1 MOLE_TEST_NO_AUTH=1 \
+        /bin/bash --noprofile --norc <<'EOF'
+set -euo pipefail
+printf '\n' | "$VOLE_LINK" remove
+EOF
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"$bundle (kept, move it to the Trash yourself)"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"move $bundle to the Trash"* ]] || { echo "$output"; return 1; }
+    [[ ! -e "$iso/.local/bin/vole" && ! -L "$iso/.local/bin/vole" ]] || return 1
+    [ -f "$engine/vole" ] || return 1
+    [ -L "$engine/lib" ] || return 1
+    [ ! -e "$iso/.config/vole" ] || return 1
+    [ -d "$iso/.Trash/vole-config" ]
 }

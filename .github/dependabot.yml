@@ -6,18 +6,11 @@ updates:
       interval: "weekly"
     labels:
       - "dependencies"
-    reviewers:
-      - "tw93"
     open-pull-requests-limit: 10
     groups:
       github-actions:
         patterns:
           - "*"
-    ignore:
-      # v32 installs no Nix on Intel macOS ("no binary distribution of Nix
-      # for your platform"), which the macos-15-intel Package job needs.
-      - dependency-name: "cachix/install-nix-action"
-        versions: [">= 32"]
 
   - package-ecosystem: "gomod"
     directory: "/"
@@ -25,6 +18,4 @@ updates:
       interval: "weekly"
     labels:
       - "dependencies"
-    reviewers:
-      - "tw93"
     open-pull-requests-limit: 10

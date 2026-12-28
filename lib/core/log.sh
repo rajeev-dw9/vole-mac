@@ -27,9 +27,9 @@ fi
 # Logging Configuration
 # ============================================================================
 
-readonly LOG_FILE="${HOME}/Library/Logs/mole/mole.log"
-readonly DEBUG_LOG_FILE="${HOME}/Library/Logs/mole/mole_debug_session.log"
-readonly OPERATIONS_LOG_FILE="${HOME}/Library/Logs/mole/operations.log"
+readonly LOG_FILE="${HOME}/Library/Logs/vole/vole.log"
+readonly DEBUG_LOG_FILE="${HOME}/Library/Logs/vole/vole_debug_session.log"
+readonly OPERATIONS_LOG_FILE="${HOME}/Library/Logs/vole/operations.log"
 readonly LOG_MAX_SIZE_DEFAULT=1048576   # 1MB
 readonly OPLOG_MAX_SIZE_DEFAULT=5242880 # 5MB
 
@@ -226,7 +226,7 @@ rotate_log_once() {
 
     # Rotate deletions log (5MB limit, same cap as operations.log).
     # Never create deletions.log eagerly when it does not exist yet.
-    local deletions_log="${MOLE_DELETE_LOG:-${HOME}/Library/Logs/mole/deletions.log}"
+    local deletions_log="${MOLE_DELETE_LOG:-${HOME}/Library/Logs/vole/deletions.log}"
     if [[ -e "$deletions_log" || -e "${deletions_log}.old" ]]; then
         _mole_rotate_audit_log "$deletions_log" "$OPLOG_MAX_SIZE_DEFAULT"
         export _MOLE_DELETE_LOG_ROTATED_PATH="$deletions_log"
@@ -465,7 +465,7 @@ log_operation_session_start() {
     export _MOLE_OPLOG_RUN_ID="" _MOLE_OPLOG_RUN_COMMAND="" _MOLE_OPLOG_RUN_DRY=""
     oplog_enabled || return 0
 
-    local command="${1:-mole}"
+    local command="${1:-vole}"
     local timestamp
     timestamp=$(get_timestamp)
     # Timestamp, shell pid and native random values avoid a new dependency or
@@ -484,7 +484,7 @@ log_operation_session_start() {
 
 # shellcheck disable=SC2329
 log_operation_session_end() {
-    local command="${1:-mole}" log_command
+    local command="${1:-vole}" log_command
     operation_log_command log_command "$command"
     # Ownership ends even when the optional end marker is disabled or fails.
     if [[ "$command" == "$_MOLE_OPLOG_RUN_COMMAND" ]]; then
@@ -605,7 +605,7 @@ log_system_info() {
     # Start block in debug log file
     {
         echo "----------------------------------------------------------------------"
-        echo "Mole Debug Session, $(date '+%Y-%m-%d %H:%M:%S')"
+        echo "Vole Debug Session, $(date '+%Y-%m-%d %H:%M:%S')"
         echo "----------------------------------------------------------------------"
         echo "User: $USER"
         echo "Hostname: $(hostname)"

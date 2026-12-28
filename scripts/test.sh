@@ -1,5 +1,5 @@
 #!/bin/bash
-# Test runner for Mole.
+# Test runner for Vole.
 # Runs unit, Go, and integration tests.
 # Exits non-zero on failures.
 
@@ -38,7 +38,7 @@ export MOLE_TEST_NO_AUTH=1
 # assertions match regardless of the host environment.
 unset NO_COLOR
 
-TEST_SYSTEM_STUB_DIR="$(mktemp -d "${TMPDIR:-/tmp}/mole-test-stubs.XXXXXX")"
+TEST_SYSTEM_STUB_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vole-test-stubs.XXXXXX")"
 TEST_SYSTEM_STUB_DIR="$(cd -P "$TEST_SYSTEM_STUB_DIR" && pwd -P)"
 TEST_GO_HELPER_DIR=""
 # shellcheck disable=SC2329  # Invoked by trap.
@@ -86,19 +86,19 @@ case "${1:-}" in
         ;;
 esac
 
-printf 'mole test blocked sudo: %s\n' "$*" >&2
+printf 'vole test blocked sudo: %s\n' "$*" >&2
 exit 1
 EOF
 
 cat > "$TEST_SYSTEM_STUB_DIR/osascript" << 'EOF'
 #!/bin/bash
-printf 'mole test blocked osascript: %s\n' "$*" >&2
+printf 'vole test blocked osascript: %s\n' "$*" >&2
 exit 1
 EOF
 
 cat > "$TEST_SYSTEM_STUB_DIR/launchctl" << 'EOF'
 #!/bin/bash
-printf 'mole test blocked launchctl: %s\n' "$*" >&2
+printf 'vole test blocked launchctl: %s\n' "$*" >&2
 exit 0
 EOF
 
@@ -109,14 +109,14 @@ export PATH="$TEST_SYSTEM_STUB_DIR:$PATH"
 source "$PROJECT_ROOT/lib/core/file_ops.sh"
 
 echo "==============================="
-echo "Mole Test Runner"
+echo "Vole Test Runner"
 echo "==============================="
 echo ""
 
 FAILED=0
 
 # CI's Validation job splits Bats across two machines. With
-# MOLE_TEST_BATS_ONLY=1 a run does only step 2, so the lint, Go and install
+# MOLE_TEST_BATS_ONLY=1 a run does only step 2, so the lint, Go and loading
 # steps run once, on the shard that has time to spare, instead of on both.
 BATS_ONLY="${MOLE_TEST_BATS_ONLY:-0}"
 
@@ -168,7 +168,7 @@ report_unit_result() {
 
 enforce_timeout_dependency_in_ci
 
-GO_TEST_CACHE="${MOLE_GO_TEST_CACHE:-/tmp/mole-go-build-cache}"
+GO_TEST_CACHE="${MOLE_GO_TEST_CACHE:-/tmp/vole-go-build-cache}"
 export MOLE_GO_TEST_CACHE="$GO_TEST_CACHE"
 
 test_selection_needs_go_helpers() {
@@ -186,7 +186,7 @@ test_selection_needs_go_helpers() {
 prepare_go_test_helpers() {
     command -v go > /dev/null 2>&1 || return 0
 
-    TEST_GO_HELPER_DIR="$(mktemp -d "${TMPDIR:-/tmp}/mole-go-helpers.XXXXXX")"
+    TEST_GO_HELPER_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vole-go-helpers.XXXXXX")"
     mkdir -p "$GO_TEST_CACHE"
 
     if GOCACHE="$GO_TEST_CACHE" go build -o "$TEST_GO_HELPER_DIR/analyze-go" ./cmd/analyze > /dev/null 2>&1 &&
@@ -463,7 +463,7 @@ fi
 echo ""
 
 if [[ "$BATS_ONLY" == "1" ]]; then
-    echo "Steps 3-6 skipped, MOLE_TEST_BATS_ONLY=1"
+    echo "Steps 3-5 skipped, MOLE_TEST_BATS_ONLY=1"
     finish_test_run
 fi
 
@@ -498,59 +498,11 @@ echo ""
 
 echo "5. Running integration tests..."
 # Quick syntax check for main scripts
-if bash -n mole && bash -n bin/clean.sh && bash -n bin/optimize.sh; then
+if bash -n vole && bash -n bin/clean.sh && bash -n bin/optimize.sh; then
     printf '%b' "${GREEN}${ICON_SUCCESS} Integration tests passed${NC}\n"
 else
     printf '%b' "${RED}${ICON_ERROR} Integration tests failed${NC}\n"
     FAILED=$((FAILED + 1))
-fi
-echo ""
-
-echo "6. Testing installation..."
-# Installation script is macOS-specific; skip this test on non-macOS platforms
-if [[ "$(uname -s)" != "Darwin" ]]; then
-    printf '%b' "${YELLOW}${ICON_WARNING} Installation test skipped (non-macOS)${NC}\n"
-else
-    # Skip if Homebrew mole is installed (install.sh will refuse to overwrite)
-    install_test_home=""
-    install_test_prefix=""
-    if command -v brew > /dev/null 2>&1 && brew list mole &> /dev/null; then
-        printf '%b' "${GREEN}${ICON_SUCCESS} Installation test skipped, Homebrew${NC}\n"
-    else
-        install_test_home="$(mktemp -d "$PROJECT_ROOT/tests/tmp-install-home.XXXXXX" 2> /dev/null || true)"
-        if [[ -z "$install_test_home" ]]; then
-            install_test_home="$PROJECT_ROOT/tests/tmp-install-home"
-            mkdir -p "$install_test_home"
-        fi
-    fi
-    if [[ -z "$install_test_home" ]]; then
-        :
-    else
-        install_test_prefix="$install_test_home/mole-bin"
-    fi
-    if [[ -z "$install_test_home" ]]; then
-        :
-    elif HOME="$install_test_home" \
-        XDG_CONFIG_HOME="$install_test_home/.config" \
-        XDG_CACHE_HOME="$install_test_home/.cache" \
-        MO_NO_OPLOG=1 \
-        ./install.sh --prefix "$install_test_prefix" > /dev/null 2>&1; then
-        if [[ -f "$install_test_prefix/mole" ]]; then
-            printf '%b' "${GREEN}${ICON_SUCCESS} Installation test passed${NC}\n"
-        else
-            printf '%b' "${RED}${ICON_ERROR} Installation test failed${NC}\n"
-            FAILED=$((FAILED + 1))
-        fi
-    else
-        printf '%b' "${RED}${ICON_ERROR} Installation test failed${NC}\n"
-        FAILED=$((FAILED + 1))
-    fi
-    if [[ -n "$install_test_prefix" ]]; then
-        MO_NO_OPLOG=1 safe_remove "$install_test_prefix" true || true
-    fi
-    if [[ -n "$install_test_home" ]]; then
-        MO_NO_OPLOG=1 safe_remove "$install_test_home" true || true
-    fi
 fi
 echo ""
 

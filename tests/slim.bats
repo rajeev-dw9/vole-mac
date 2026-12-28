@@ -79,9 +79,9 @@ assert_slim_whitelist_change() {
 		slim_signing_team() { echo ABCDE12345; }
 		slim_preflight || exit 9
 		collect_slim_candidates || exit 8
-		mkdir -p "$HOME/.config/mole"
+		mkdir -p "$HOME/.config/vole"
 		if [[ "$3" == before ]]; then
-			printf "%s\n" "$2" > "$HOME/.config/mole/whitelist"
+			printf "%s\n" "$2" > "$HOME/.config/vole/whitelist"
 			ditto() { echo COPIED; return 1; }
 		else
 			protected_app="$2"
@@ -89,9 +89,9 @@ assert_slim_whitelist_change() {
 			slim_verify_copy() {
 				echo VERIFIED >&2
 				if [[ "$phase" == unavailable ]]; then
-					mkdir "$HOME/.config/mole/whitelist"
+					mkdir "$HOME/.config/vole/whitelist"
 				else
-					printf "%s\n" "$protected_app" > "$HOME/.config/mole/whitelist"
+					printf "%s\n" "$protected_app" > "$HOME/.config/vole/whitelist"
 				fi
 			}
 		fi
@@ -190,16 +190,16 @@ slim_env() {
 	run slim_env HOME="$BATS_TEST_TMPDIR/home" MOLE_SLIM_TEST_HOST_ARM64=1 /bin/bash -c '
 		source "$1"
 		slim_signing_team() { echo ABCDE12345; }
-		mkdir -p "$HOME/.config/mole"
+		mkdir -p "$HOME/.config/vole"
 		for mode in --dry-run --debug; do
 			for pattern in "$2" "$2/Contents/MacOS/Fixture" "${2%/*}/Fi*.app"; do
-				printf "%s" "$pattern" > "$HOME/.config/mole/whitelist"
+				printf "%s" "$pattern" > "$HOME/.config/vole/whitelist"
 				main "$mode" || exit 1
 				[[ "${SLIM_APP_NAMES[*]}" == Keep ]] || { echo "listed=${SLIM_APP_NAMES[*]}"; exit 2; }
 				unset MOLE_DRY_RUN
 			done
 		done
-		printf "%s\n" "${2%/*}" > "$HOME/.config/mole/whitelist"
+		printf "%s\n" "${2%/*}" > "$HOME/.config/vole/whitelist"
 		main --dry-run || exit 3
 		[[ ${#SLIM_APP_PATHS[@]} -eq 0 ]] || exit 4
 		echo WHITELIST_OK
@@ -213,7 +213,7 @@ slim_env() {
 @test "slim stops before scanning when its whitelist is unreadable" {
 	run slim_env HOME="$BATS_TEST_TMPDIR/home" MOLE_SLIM_TEST_HOST_ARM64=1 /bin/bash -c '
 		source "$1"
-		mkdir -p "$HOME/.config/mole/whitelist"
+		mkdir -p "$HOME/.config/vole/whitelist"
 		collect_slim_candidates() { echo SCANNED; return 1; }
 		main --dry-run
 	' bash "$PROJECT_ROOT/bin/slim.sh"
@@ -313,12 +313,12 @@ slim_env() {
 }
 
 @test "mo slim is routed and listed in help" {
-	run env HOME="$HOME" "$PROJECT_ROOT/mole" slim --help
+	run env HOME="$HOME" "$PROJECT_ROOT/vole" slim --help
 
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Usage: mo slim"* ]] || return 1
-	run env HOME="$HOME" "$PROJECT_ROOT/mole" --help
-	[[ "$output" == *"mo slim"* ]]
+	[[ "$output" == *"Usage: vole slim"* ]] || return 1
+	run env HOME="$HOME" "$PROJECT_ROOT/vole" --help
+	[[ "$output" == *"vole slim"* ]]
 }
 
 @test "slim refuses on an Intel host and says why" {
@@ -735,7 +735,7 @@ exec /usr/bin/codesign \"\$@\""
 @test "INT during swap logs REBUILT, closes the operations.log session, and exits 130" {
 	[[ "$SLIM_HAVE_FAT_TOOLCHAIN" == "1" ]] || skip "needs clang and a developer directory"
 	local app test_home="$BATS_TEST_TMPDIR/home-swap-int"
-	local log="$test_home/Library/Logs/mole/operations.log"
+	local log="$test_home/Library/Logs/vole/operations.log"
 	app=$(make_fixture_app)
 	mole_test_fake_command spctl 'exit 0'
 
@@ -769,7 +769,7 @@ exec /usr/bin/codesign \"\$@\""
 @test "TERM during swap logs REBUILT, closes the operations.log session, and exits 143" {
 	[[ "$SLIM_HAVE_FAT_TOOLCHAIN" == "1" ]] || skip "needs clang and a developer directory"
 	local app test_home="$BATS_TEST_TMPDIR/home-swap-term"
-	local log="$test_home/Library/Logs/mole/operations.log"
+	local log="$test_home/Library/Logs/vole/operations.log"
 	app=$(make_fixture_app)
 	mole_test_fake_command spctl 'exit 0'
 
@@ -802,7 +802,7 @@ exec /usr/bin/codesign \"\$@\""
 
 @test "slim --help, dry-run, and inherited slim session env do not write spurious session markers" {
 	local test_home="$BATS_TEST_TMPDIR/home-no-session"
-	local log="$test_home/Library/Logs/mole/operations.log"
+	local log="$test_home/Library/Logs/vole/operations.log"
 
 	run slim_env HOME="$test_home" MO_NO_OPLOG=0 \
 		_MOLE_OPLOG_RUN_COMMAND=slim _MOLE_OPLOG_RUN_ID=parent-run-1 /bin/bash -c '
@@ -831,7 +831,7 @@ exec /usr/bin/codesign \"\$@\""
 
 @test "slim closes operations.log cleanly on normal exit and signals during session transitions or cleanup" {
 	local test_home="$BATS_TEST_TMPDIR/home-session-transitions"
-	local log="$test_home/Library/Logs/mole/operations.log"
+	local log="$test_home/Library/Logs/vole/operations.log"
 
 	# 1. Normal session start + end writes exactly one start and one end marker.
 	run slim_env HOME="$test_home" MO_NO_OPLOG=0 /bin/bash -c '
@@ -854,7 +854,7 @@ exec /usr/bin/codesign \"\$@\""
 			printf "%s\n" "$@" >> "$path"
 			kill -TERM $$
 		}
-		mkdir -p "$HOME/Library/Logs/mole"
+		mkdir -p "$HOME/Library/Logs/vole"
 		slim_start_operation_session
 		echo "not interrupted"
 	' bash "$PROJECT_ROOT/bin/slim.sh"
@@ -949,7 +949,7 @@ SCRIPT
 	for mode in end cleanup; do
 		for sig in INT TERM; do
 			test_home="$BATS_TEST_TMPDIR/home-pg-${mode}-${sig}"
-			log="$test_home/Library/Logs/mole/operations.log"
+			log="$test_home/Library/Logs/vole/operations.log"
 			mkdir -p "$test_home"
 			rm -f "$BATS_TEST_TMPDIR/armed" "$BATS_TEST_TMPDIR/date-marker" "$BATS_TEST_TMPDIR/signal-sent"
 
@@ -1094,14 +1094,14 @@ SCRIPT
 	local file="$BATS_TEST_TMPDIR/thin-me" outside="$BATS_TEST_TMPDIR/outside"
 	cp "$FIXTURE_BIN_DIR/fat-exe" "$file"
 	printf 'keep outside' > "$outside"
-	ln -s "$outside" "$file.mole-slim"
+	ln -s "$outside" "$file.vole-slim"
 	run slim_env /bin/bash -c '
 		source "$1"
 		slim_thin_file "$2"
 	' bash "$PROJECT_ROOT/bin/slim.sh" "$file"
 	[[ "$(cat "$outside")" == "keep outside" ]] || return 1
 	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
-	[ -L "$file.mole-slim" ]
+	[ -L "$file.vole-slim" ]
 	[[ "$(lipo -archs "$file")" == arm64 ]]
 }
 

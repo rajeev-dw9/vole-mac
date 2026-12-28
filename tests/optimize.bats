@@ -1594,7 +1594,7 @@ source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/optimize/tasks.sh"
 periodic() { true; }
 export -f periodic
-tmplog="$(mktemp /tmp/mole-test-daily.XXXXXX)"
+tmplog="$(mktemp /tmp/vole-test-daily.XXXXXX)"
 touch "$tmplog"
 MOLE_PERIODIC_LOG="$tmplog" execute_optimization periodic_maintenance
 [[ "$(optimize_outcome_count unchanged)" == "1" ]] || exit 1
@@ -1612,7 +1612,7 @@ source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/optimize/tasks.sh"
 periodic() { true; }
 export -f periodic
-tmpdir="$(mktemp -d /tmp/mole-test-stat-path.XXXXXX)"
+tmpdir="$(mktemp -d /tmp/vole-test-stat-path.XXXXXX)"
 mkdir -p "$tmpdir/bin"
 cat > "$tmpdir/bin/stat" <<'STAT'
 #!/usr/bin/env bash
@@ -1638,7 +1638,7 @@ source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/optimize/tasks.sh"
 periodic() { true; }
 export -f periodic
-tmplog="$(mktemp /tmp/mole-test-daily.XXXXXX)"
+tmplog="$(mktemp /tmp/vole-test-daily.XXXXXX)"
 touch -t "$(/bin/date -v-10d +%Y%m%d%H%M.%S)" "$tmplog"
 MOLE_PERIODIC_LOG="$tmplog" execute_optimization periodic_maintenance
 [[ "$(optimize_outcome_count applied)" == "1" ]] || exit 1
@@ -1656,7 +1656,7 @@ source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/optimize/tasks.sh"
 periodic() { true; }
 export -f periodic
-MOLE_PERIODIC_LOG="/tmp/mole-test-nonexistent-daily.out" execute_optimization periodic_maintenance
+MOLE_PERIODIC_LOG="/tmp/vole-test-nonexistent-daily.out" execute_optimization periodic_maintenance
 [[ "$(optimize_outcome_count applied)" == "1" ]] || exit 1
 EOF
 
@@ -1756,7 +1756,7 @@ EOF
 
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Likely bottleneck: CloudShell / AliEntSafe"* ]] || return 1
-	[[ "$output" == *"Mole will not terminate enterprise security processes"* ]]
+	[[ "$output" == *"Vole will not terminate enterprise security processes"* ]]
 }
 
 @test "run_optimize_diagnostics never headlines WindowServer" {
@@ -1893,8 +1893,8 @@ EOF
 }
 
 @test "run_optimize_diagnostics honors optimize whitelist paths for mounted images (#977)" {
-	mkdir -p "$HOME/.config/mole"
-	cat > "$HOME/.config/mole/whitelist_optimize" <<'EOF'
+	mkdir -p "$HOME/.config/vole"
+	cat > "$HOME/.config/vole/whitelist_optimize" <<'EOF'
 network_optimization
 /Volumes/EXT3/Mail/TB.dmg
 /Volumes/mail
@@ -2594,7 +2594,7 @@ safe_remove() { printf 'REMOVE:%s\n' "$1" >> "$HOME/removed.log"; }
 count=$(fix_broken_preferences)
 printf 'COUNT=%s\n' "$count"
 [[ -f "$valid" ]] && echo "VALID_PRESENT"
-grep -Fq "unreadable preference" "$HOME/Library/Logs/mole/operations.log" && echo "SKIPPED_LOGGED"
+grep -Fq "unreadable preference" "$HOME/Library/Logs/vole/operations.log" && echo "SKIPPED_LOGGED"
 EOF
 	chmod 600 "$test_home/Library/Preferences/com.example.licensing.plist"
 	[ "$status" -eq 0 ] || { echo "$output"; return 1; }

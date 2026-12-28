@@ -1357,7 +1357,7 @@ note_activity() { :; }
 run_with_timeout() { shift; "$@"; }
 npm() {
     if [[ "$1" == "config" && "$2" == "get" && "$3" == "cache" ]]; then
-        echo "/tmp/mole-custom-npm-cache"
+        echo "/tmp/vole-custom-npm-cache"
         return 0
     fi
     return 0
@@ -1367,10 +1367,10 @@ EOF
 
     [ "$status" -eq 0 ]
     [[ "$output" == *"npm cache directory|$HOME/.npm/_cacache/*"* ]] || return 1
-    [[ "$output" == *"npm cache directory (custom path)|/tmp/mole-custom-npm-cache/_cacache/*"* ]] || return 1
+    [[ "$output" == *"npm cache directory (custom path)|/tmp/vole-custom-npm-cache/_cacache/*"* ]] || return 1
     [[ "$output" != *"/_npx/"* ]] || return 1
-    [[ "$output" == *"npm logs (custom path)|/tmp/mole-custom-npm-cache/_logs/*"* ]] || return 1
-    [[ "$output" == *"npm prebuilds (custom path)|/tmp/mole-custom-npm-cache/_prebuilds/*"* ]]
+    [[ "$output" == *"npm logs (custom path)|/tmp/vole-custom-npm-cache/_logs/*"* ]] || return 1
+    [[ "$output" == *"npm prebuilds (custom path)|/tmp/vole-custom-npm-cache/_prebuilds/*"* ]]
 }
 
 @test "clean_dev_npm preserves installed npx packages in default and custom caches (#1870)" {
@@ -1467,11 +1467,11 @@ EOF
     run env HOME="$BATS_TEST_TMPDIR/home" PROJECT_ROOT="$PROJECT_ROOT" PATH="/usr/bin:/bin" \
         MOLE_TEST_NO_AUTH=1 /bin/bash --noprofile --norc <<'EOF'
 set -euo pipefail
-mkdir -p "$HOME/.config/mole"
+mkdir -p "$HOME/.config/vole"
 source "$PROJECT_ROOT/bin/clean.sh"
 # A saved entry of the user's own replaces the default rows, so only the
 # hard-safety list can keep the PDM folders.
-printf '%s\n' "$HOME/keep-unrelated/*" > "$HOME/.config/mole/whitelist"
+printf '%s\n' "$HOME/keep-unrelated/*" > "$HOME/.config/vole/whitelist"
 load_mole_whitelist "$HOME"
 pip3() { return 1; }
 run_with_timeout() { shift; "$@"; }
@@ -1645,7 +1645,7 @@ bun() {
         return 0
     fi
     if [[ "$1" == "pm" && "$2" == "cache" ]]; then
-        echo "/tmp/mole-bun-cache"
+        echo "/tmp/vole-bun-cache"
         return 0
     fi
     return 0
@@ -4208,7 +4208,7 @@ EOF
     local build_root="$HOME/go-build-timeout"
     local trace="$HOME/go-clean-timeout.trace"
     mkdir -p "$module_root" "$build_root"
-    rm -f "$trace" "$HOME/Library/Logs/mole/mole.log"
+    rm -f "$trace" "$HOME/Library/Logs/vole/vole.log"
 
     run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" \
         GO_MODULE_ROOT="$module_root" GO_BUILD_ROOT="$build_root" GO_TRACE="$trace" \
@@ -4249,7 +4249,7 @@ EOF
     [[ "$output" == *"CANCEL=0"* ]] || return 1
     [[ "$output" == *"Go module cache · stopped (timed out)"* ]] || return 1
     grep -qFx "env GOFLAGS=-modcacherw GOTOOLCHAIN=local GOCACHE=$build_root go clean -cache" "$trace" || return 1
-    grep -qF "Go module cache timed out after" "$HOME/Library/Logs/mole/mole.log" || return 1
+    grep -qF "Go module cache timed out after" "$HOME/Library/Logs/vole/vole.log" || return 1
     rm -f "$trace"
     rm -rf "$module_root" "$build_root"
 }
@@ -5770,7 +5770,7 @@ EOF
     [[ "$output" == *"ACTIVITIES=1"* ]] || return 1
     [[ "$output" == *"CANCEL=0"* ]] || return 1
     grep -qF "WARNING: slow cache timed out and was skipped: owner_timeout" \
-        "$HOME/Library/Logs/mole/mole.log"
+        "$HOME/Library/Logs/vole/vole.log"
 }
 
 @test "clean_tool_cache logs owner cleanups and whitelist skips in operations.log" {
@@ -5793,7 +5793,7 @@ clean_tool_cache "kept cache" "$HOME/.cache/kept" true
 EOF
 
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    local oplog="$oplog_home/Library/Logs/mole/operations.log"
+    local oplog="$oplog_home/Library/Logs/vole/operations.log"
     grep -Fq "[clean] REMOVED $oplog_home/.cache/ok (owner command: ok cache)" "$oplog" || { cat "$oplog"; return 1; }
     grep -Fq "[clean] SKIPPED $oplog_home/.cache/kept (whitelist)" "$oplog" || { cat "$oplog"; return 1; }
     ! grep -Fq ".cache/failing" "$oplog" || { cat "$oplog"; return 1; }
@@ -6768,7 +6768,7 @@ fi
 EOF
         [ "$status" -eq 143 ] || { printf '%s exited %s\n%s\n' "$route" "$status" "$output"; return 1; }
         [[ "$(cat "$case_home/owner.trace")" == $'owner succeeded\nresult sizing started' ]] || return 1
-        op_log="$case_home/Library/Logs/mole/operations.log"
+        op_log="$case_home/Library/Logs/vole/operations.log"
         rows=0
         if [[ -f "$op_log" ]]; then
             rows=$(grep -Fc "REMOVED $case_home/go-build-fixture (owner command: $description)" "$op_log") || true

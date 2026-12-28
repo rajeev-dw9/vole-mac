@@ -404,7 +404,7 @@ probe_project_artifact_hints() {
     local configured_roots=true
     while IFS= read -r path; do
         [[ -n "$path" ]] && scan_roots+=("$path")
-    done < <(mole_purge_read_paths_config "$HOME/.config/mole/purge_paths" literal 2> /dev/null)
+    done < <(mole_purge_read_paths_config "$HOME/.config/vole/purge_paths" literal 2> /dev/null)
     if [[ ${#scan_roots[@]} -eq 0 ]]; then
         scan_roots=("${MOLE_PURGE_DEFAULT_SEARCH_PATHS[@]}")
         configured_roots=false
@@ -595,7 +595,7 @@ show_project_artifact_hint_notice() {
     if [[ "$PROJECT_ARTIFACT_HINT_DETECTED" != "true" ]]; then
         if [[ "${PROJECT_ARTIFACT_HINT_SCAN_SKIPPED:-false}" == "true" ]]; then
             note_activity
-            echo -e "  ${YELLOW}${ICON_WARNING}${NC} Build artifacts · scan skipped · ${GRAY}mo purge${NC}"
+            echo -e "  ${YELLOW}${ICON_WARNING}${NC} Build artifacts · scan skipped · ${GRAY}vole purge${NC}"
         fi
         return 0
     fi
@@ -603,9 +603,9 @@ show_project_artifact_hint_notice() {
     local hint_count_label="$PROJECT_ARTIFACT_HINT_COUNT"
     [[ "$PROJECT_ARTIFACT_HINT_TRUNCATED" == "true" ]] && hint_count_label="${hint_count_label}+"
 
-    local review_command="mo purge"
+    local review_command="vole purge"
     if [[ $PROJECT_ARTIFACT_HINT_ESTIMATE_SAMPLES -gt 0 && $PROJECT_ARTIFACT_HINT_ESTIMATED_KB -eq 0 ]]; then
-        review_command="mo purge --include-empty"
+        review_command="vole purge --include-empty"
     fi
 
     # A fully measured estimate below the floor is not worth a row: four

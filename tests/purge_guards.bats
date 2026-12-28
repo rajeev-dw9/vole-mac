@@ -132,7 +132,7 @@ set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/project.sh"
 purge_node_modules_is_protected() { return 1; }
-mkdir -p "$HOME/.cache/mole"
+mkdir -p "$HOME/.cache/vole"
 _MOLE_PURGE_FIND="$STUB"  # route the purge walk through the stub
 PURGE_SEARCH_PATHS=("$ROOT")
 get_optimal_parallel_jobs() { echo 2; }
@@ -168,7 +168,7 @@ set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/project.sh"
 purge_node_modules_is_protected() { return 1; }
-mkdir -p "$HOME/.cache/mole"
+mkdir -p "$HOME/.cache/vole"
 _MOLE_PURGE_FIND="$STUB"  # route the purge walk through the stub
 PURGE_SEARCH_PATHS=("$ROOT")
 eval "$FLOW"
@@ -230,7 +230,7 @@ set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/project.sh"
 purge_node_modules_is_protected() { return 1; }
-mkdir -p "$HOME/.cache/mole"
+mkdir -p "$HOME/.cache/vole"
 _MOLE_PURGE_FIND="$STUB"  # route the purge walk through the stub
 PURGE_SEARCH_PATHS=("$BOX/container" "$BOX/project")
 eval "$FLOW"
@@ -261,7 +261,7 @@ set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/project.sh"
 purge_node_modules_is_protected() { return 1; }
-mkdir -p "$HOME/.cache/mole"
+mkdir -p "$HOME/.cache/vole"
 PURGE_SEARCH_PATHS=("$ROOT")
 eval "$FLOW"
 EOF
@@ -308,7 +308,7 @@ set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/project.sh"
 purge_node_modules_is_protected() { return 1; }
-mkdir -p "$HOME/.cache/mole"
+mkdir -p "$HOME/.cache/vole"
 _MOLE_PURGE_FIND="$STUB"  # route the purge walk through the stub
 PURGE_SEARCH_PATHS=("$ROOT")
 eval "$FLOW"
@@ -341,7 +341,7 @@ EOF
 set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/project.sh"
-mkdir -p "$HOME/.cache/mole"
+mkdir -p "$HOME/.cache/vole"
 PURGE_SEARCH_PATHS=("$ROOT")
 get_optimal_parallel_jobs() { echo 2; }
 scan_purge_targets() {
@@ -362,7 +362,7 @@ clean_project_artifacts </dev/null || clean_rc=$?
 printf 'RC=%s\n' "$clean_rc"
 printf 'UNITS=%s\n' "$(paste -sd, "$HOME/cancel-1666-units")"
 # mole.registry.* is the process-wide temp registry that bin/purge.sh removes on exit.
-printf 'LEFT=%s\n' "$(find "$TMPDIR" -type f ! -name 'mole.registry.*' | wc -l | tr -d ' ')"
+printf 'LEFT=%s\n' "$(find "$TMPDIR" -type f ! -name 'vole.registry.*' | wc -l | tr -d ' ')"
 EOF
 
 	rm -rf "$box" "$HOME/cancel-1666-units"
@@ -388,7 +388,7 @@ set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/project.sh"
 purge_node_modules_is_protected() { return 1; }
-mkdir -p "$HOME/.cache/mole"
+mkdir -p "$HOME/.cache/vole"
 PURGE_SEARCH_PATHS=("$ROOT")
 get_optimal_parallel_jobs() { echo 1; }
 # The root's single scan times out at once. One job and a 2 s budget give its
@@ -427,7 +427,7 @@ EOF
 set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/project.sh"
-mkdir -p "$HOME/.cache/mole"
+mkdir -p "$HOME/.cache/vole"
 PURGE_SEARCH_PATHS=("$BOX/first" "$BOX/second")
 get_optimal_parallel_jobs() { echo 2; }
 scan_purge_targets() {
@@ -449,7 +449,7 @@ clean_project_artifacts </dev/null || rc=$?
 printf 'RC=%s\n' "$rc"
 sleep 3.5
 printf 'FINISHED=%s\n' "$([[ -e "$BOX/unit-finished" ]] && echo yes || echo no)"
-printf 'LEFT=%s\n' "$(find "$TMPDIR" -type f ! -name 'mole.registry.*' | wc -l | tr -d ' ')"
+printf 'LEFT=%s\n' "$(find "$TMPDIR" -type f ! -name 'vole.registry.*' | wc -l | tr -d ' ')"
 EOF
 
 	rm -rf "$box"
@@ -471,7 +471,7 @@ EOF
 set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/clean/project.sh"
-mkdir -p "$HOME/.cache/mole"
+mkdir -p "$HOME/.cache/vole"
 PURGE_SEARCH_PATHS=("$ROOT")
 scan_purge_targets() { : > "$2"; return 124; }
 eval "$FLOW"
@@ -699,10 +699,10 @@ SCRIPT
 }
 
 @test "purge node project process check matches the spellings a command line uses" {
-    local root="/private/tmp/mole-argv-$$"
+    local root="/private/tmp/vole-argv-$$"
     mkdir -p "$root/app"
     local arg holder
-    for arg in "$root/app:/other" "$root/app,/other" "'$root/app'" "$root/APP/server.js" "/tmp/mole-argv-$$/app/server.js"; do
+    for arg in "$root/app:/other" "$root/app,/other" "'$root/app'" "$root/APP/server.js" "/tmp/vole-argv-$$/app/server.js"; do
         (cd / && exec /bin/sh -c 'sleep 30; : '"$arg") &
         holder=$!
         sleep 0.3
@@ -793,7 +793,7 @@ SCRIPT
 
 @test "mo purge run from inside a project still offers that project's node_modules" {
     local project="$HOME/www/inside"
-    mkdir -p "$project/node_modules/pkg" "$HOME/.config/mole" "$HOME/.cache/mole"
+    mkdir -p "$project/node_modules/pkg" "$HOME/.config/vole" "$HOME/.cache/vole"
     printf '{"name":"inside"}\n' > "$project/package.json"
     printf '{"lockfileVersion":3}\n' > "$project/package-lock.json"
     printf 'x\n' > "$project/node_modules/pkg/index.js"
@@ -801,10 +801,10 @@ SCRIPT
     touch -t 202001010101 "$project/package.json" "$project/package-lock.json" \
         "$project/node_modules/pkg/index.js" "$project/node_modules/pkg"
     touch -t 202001010102 "$project/node_modules/.package-lock.json" "$project/node_modules" "$project"
-    printf '%s\n' "$HOME/www" > "$HOME/.config/mole/purge_paths"
+    printf '%s\n' "$HOME/www" > "$HOME/.config/vole/purge_paths"
     local from output_from
     for from in / "$project"; do
-        output_from=$(cd "$from" && HOME="$HOME" MOLE_TEST_NO_AUTH=1 "$PROJECT_ROOT/mole" purge --dry-run < /dev/null 2>&1) || true
+        output_from=$(cd "$from" && HOME="$HOME" MOLE_TEST_NO_AUTH=1 "$PROJECT_ROOT/vole" purge --dry-run < /dev/null 2>&1) || true
         [[ "$output_from" == *"inside/node_modules"* ]] || { echo "from $from: $output_from"; return 1; }
     done
     [ -f "$project/node_modules/pkg/index.js" ]
@@ -1257,12 +1257,12 @@ SCRIPT
 
 @test "a whitelisted SwiftPM scratch root keeps its decomposed outputs" {
     local project="$HOME/www/kept"
-    mkdir -p "$project/.build/checkouts/dep/.git" "$project/.build/out/Products" "$HOME/.config/mole" "$HOME/.cache/mole"
+    mkdir -p "$project/.build/checkouts/dep/.git" "$project/.build/out/Products" "$HOME/.config/vole" "$HOME/.cache/vole"
     touch "$project/Package.swift"
     printf '{}\n' > "$project/.build/workspace-state.json"
     head -c 4096 /dev/zero > "$project/.build/out/Products/app"
     touch -t 202001010000 "$project/.build/out/Products/app" "$project/.build/out/Products" "$project/.build/out" "$project/Package.swift"
-    printf '%s\n' "$HOME/www" > "$HOME/.config/mole/purge_paths"
+    printf '%s\n' "$HOME/www" > "$HOME/.config/vole/purge_paths"
 
     run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" PATTERN="$HOME/www/*/.build" /bin/bash --noprofile --norc <<'SCRIPT'
 set -euo pipefail
@@ -1483,11 +1483,11 @@ SCRIPT
 
 @test "a selected build folder refused because its project runs says so" {
     local project="$HOME/www/rusty"
-    mkdir -p "$project/target/debug" "$HOME/.config/mole" "$HOME/.cache/mole"
+    mkdir -p "$project/target/debug" "$HOME/.config/vole" "$HOME/.cache/vole"
     touch "$project/Cargo.toml"
     head -c 4096 /dev/zero > "$project/target/debug/app"
     touch -t 202001010000 "$project/target/debug/app" "$project/target/debug" "$project/target" "$project/Cargo.toml"
-    printf '%s\n' "$HOME/www" > "$HOME/.config/mole/purge_paths"
+    printf '%s\n' "$HOME/www" > "$HOME/.config/vole/purge_paths"
     (cd "$project" && exec sleep 30) &
     local holder=$!
     sleep 0.3
@@ -1518,11 +1518,11 @@ SCRIPT
 
 @test "purge dry run and real run refuse an in-use artifact the same way" {
     local project="$HOME/www/busy"
-    mkdir -p "$project/dist" "$HOME/.config/mole" "$HOME/.cache/mole"
+    mkdir -p "$project/dist" "$HOME/.config/vole" "$HOME/.cache/vole"
     touch "$project/package.json"
     head -c 4096 /dev/zero > "$project/dist/bundle.js"
     touch -t 202001010000 "$project/dist/bundle.js" "$project/dist" "$project/package.json"
-    printf '%s\n' "$HOME/www" > "$HOME/.config/mole/purge_paths"
+    printf '%s\n' "$HOME/www" > "$HOME/.config/vole/purge_paths"
     (
         cd /
         exec 9< "$project/dist/bundle.js"
@@ -1974,11 +1974,11 @@ SCRIPT
 @test "a selected build folder refused because a LaunchAgent references it says so" {
     local la_dir="$HOME/Library/LaunchAgents"
     local project="$HOME/www/la-selected"
-    mkdir -p "$la_dir" "$project/dist" "$HOME/.config/mole" "$HOME/.cache/mole"
+    mkdir -p "$la_dir" "$project/dist" "$HOME/.config/vole" "$HOME/.cache/vole"
     touch "$project/package.json"
     head -c 4096 /dev/zero > "$project/dist/server.js"
     touch -t 202001010000 "$project/dist/server.js" "$project/dist" "$project/package.json"
-    printf '%s\n' "$HOME/www" > "$HOME/.config/mole/purge_paths"
+    printf '%s\n' "$HOME/www" > "$HOME/.config/vole/purge_paths"
     rm -f "$la_dir"/*.plist
     cat > "$la_dir/com.example.selected.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -2028,9 +2028,9 @@ SCRIPT
     # The final check printed "final removal check failed" for an artifact a
     # LaunchAgent started to reference between review and removal.
     local count
-    count=$(grep -c 'referenced by a LaunchAgent; unload or update the plist, then run mo purge again' "$PROJECT_ROOT/lib/clean/project.sh")
+    count=$(grep -c 'referenced by a LaunchAgent; unload or update the plist, then run vole purge again' "$PROJECT_ROOT/lib/clean/project.sh")
     [ "$count" -eq 2 ] || { echo "sites: $count"; return 1; }
-    run grep -B2 'final removal check failed; re-run mo purge to review it again' "$PROJECT_ROOT/lib/clean/project.sh"
+    run grep -B2 'final removal check failed; re-run vole purge to review it again' "$PROJECT_ROOT/lib/clean/project.sh"
     [ "$status" -eq 0 ] || return 1
     [[ "$output" == *"referenced by a LaunchAgent"* ]] || { echo "$output"; return 1; }
 }

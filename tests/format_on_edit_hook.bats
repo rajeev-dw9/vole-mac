@@ -64,20 +64,3 @@ run_hook() {
     [ "$status" -eq 0 ]
     [ ! -e "$FORMAT_LOG" ]
 }
-
-@test "Codex project skills are symlinks to the canonical Claude skills" {
-    local skill
-    local skill_link
-
-    for skill in mole release-flow release-notes weekly-audit; do
-        skill_link="$PROJECT_ROOT/.agents/skills/$skill"
-        [ -L "$skill_link" ]
-        [ "$(readlink "$skill_link")" = "../../.claude/skills/$skill" ]
-        [ -f "$skill_link/SKILL.md" ]
-    done
-
-    skill_link="$PROJECT_ROOT/.agents/skills/release-notes"
-    [ -x "$skill_link/scripts/post-reactions.sh" ]
-    grep -q '^policy:$' "$skill_link/agents/openai.yaml"
-    grep -q '^  allow_implicit_invocation: false$' "$skill_link/agents/openai.yaml"
-}

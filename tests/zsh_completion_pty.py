@@ -22,7 +22,7 @@ def wait_for_terminal(fd, ready):
 
 
 root = Path(__file__).resolve().parents[1]
-with tempfile.TemporaryDirectory(prefix="mole-zsh-completion-") as directory:
+with tempfile.TemporaryDirectory(prefix="vole-zsh-completion-") as directory:
     fixture = Path(directory)
     (fixture / "--json-folder").mkdir()
     (fixture / ".zshrc").write_text('''
@@ -46,9 +46,9 @@ bindkey "^X^B" save_buffer
         wait_for_terminal(fd, lambda output: b"READY> " in output)
         observed = fixture / "observed"
         for line, expected in [
-            (b"mo analyze --j", "mo analyze --json"),
-            (b"mo analyze -- --j", "mo analyze -- --json-folder/"),
-            (b"mo history -- --l", "mo history -- --l"),
+            (b"vole analyze --j", "vole analyze --json"),
+            (b"vole analyze -- --j", "vole analyze -- --json-folder/"),
+            (b"vole history -- --l", "vole history -- --l"),
         ]:
             observed.unlink(missing_ok=True)
             os.write(fd, line + b"\t\x18\x02")

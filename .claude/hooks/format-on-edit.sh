@@ -37,7 +37,7 @@ format_repo_file() {
     esac
 
     case "$resolved" in
-        *.sh | "$PROJECT_ROOT/mole")
+        *.sh | "$PROJECT_ROOT/vole")
             if command -v shfmt > /dev/null 2>&1; then
                 shfmt -i 4 -ci -sr -w "$resolved" > /dev/null 2>&1 || true
             fi

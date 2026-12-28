@@ -196,7 +196,7 @@ EOF
     stdout_output="$(HOME="$HOME" /bin/bash --noprofile --norc -c "source '$PROJECT_ROOT/lib/core/common.sh'; log_info '$message'")"
     [[ "$stdout_output" == *"$message"* ]] || return 1
 
-    local log_file="$HOME/Library/Logs/mole/mole.log"
+    local log_file="$HOME/Library/Logs/vole/vole.log"
     [[ -f "$log_file" ]] || return 1
     grep -q "INFO: $message" "$log_file"
 }
@@ -210,7 +210,7 @@ EOF
     [[ -s "$stderr_file" ]] || return 1
     grep -q "$message" "$stderr_file"
 
-    local log_file="$HOME/Library/Logs/mole/mole.log"
+    local log_file="$HOME/Library/Logs/vole/vole.log"
     [[ -f "$log_file" ]] || return 1
     grep -q "ERROR: $message" "$log_file"
 }
@@ -219,12 +219,12 @@ EOF
     run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc <<'EOF'
 set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
-rm -rf "$HOME/Library/Logs/mole"
+rm -rf "$HOME/Library/Logs/vole"
 log_operation "clean" "REMOVED" "/tmp/example" "1KB"
 EOF
     [ "$status" -eq 0 ]
 
-    local oplog="$HOME/Library/Logs/mole/operations.log"
+    local oplog="$HOME/Library/Logs/vole/operations.log"
     [[ -f "$oplog" ]] || return 1
     grep -Fq "[clean] REMOVED /tmp/example (1KB)" "$oplog"
 }
@@ -232,7 +232,7 @@ EOF
 @test "should_protect_path protects Mole runtime logs" {
     result="$(
         HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc -c \
-            'source "$PROJECT_ROOT/lib/core/common.sh"; should_protect_path "$HOME/Library/Logs/mole/operations.log" && echo protected || echo not-protected'
+            'source "$PROJECT_ROOT/lib/core/common.sh"; should_protect_path "$HOME/Library/Logs/vole/operations.log" && echo protected || echo not-protected'
     )"
     [ "$result" = "protected" ]
 }
@@ -332,7 +332,7 @@ EOF
 }
 
 @test "rotate_log_once only checks log size once per session" {
-    local log_file="$HOME/Library/Logs/mole/mole.log"
+    local log_file="$HOME/Library/Logs/vole/vole.log"
     mkdir -p "$(dirname "$log_file")"
     if command -v mkfile > /dev/null 2>&1; then
         mkfile -n 1100k "$log_file"
@@ -765,7 +765,7 @@ EOF
 	run grep -R -I -nF '0;90m' \
         "$PROJECT_ROOT/lib" \
         "$PROJECT_ROOT/bin" \
-        "$PROJECT_ROOT/mole" \
+        "$PROJECT_ROOT/vole" \
         "$PROJECT_ROOT/cmd/analyze"
 
     [ "$status" -eq 1 ]
@@ -776,7 +776,7 @@ EOF
 	run grep -R -I -nF '38;5;244' \
         "$PROJECT_ROOT/lib" \
         "$PROJECT_ROOT/bin" \
-        "$PROJECT_ROOT/mole" \
+        "$PROJECT_ROOT/vole" \
         "$PROJECT_ROOT/cmd/analyze"
 
     [ "$status" -eq 1 ]
@@ -1681,13 +1681,6 @@ EOF
     [[ "$output" == "rewritten" ]]
 }
 
-@test "install.sh turns off an inherited noclobber before it writes anything" {
-    # install.sh runs without sourcing base.sh, so it carries its own `set +C`
-    # at top level, before the first function or command that writes a file.
-    run awk '/^set \+C$/ && !first_code { found = 1 } /^[a-z_]+\(\) *\{|^[a-z_]+=|^if |^for / { first_code = 1 } END { exit found ? 0 : 1 }' "$PROJECT_ROOT/install.sh"
-    [ "$status" -eq 0 ]
-}
-
 @test "loading Mole appends /usr/sbin and /sbin to a PATH without them" {
     run env -i HOME="$HOME" PATH="/usr/bin:/bin" PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc <<'EOF'
 set -euo pipefail
@@ -1728,7 +1721,7 @@ for allowed in '    n=$("$SYSCTL_CMD" -n hw.ncpu)' '    [[ "$(/usr/sbin/sysctl -
     fi
 done
 matched=$(find "$PROJECT_ROOT/lib" "$PROJECT_ROOT/bin" -name '*.sh' -print0 |
-    xargs -0 grep -nE "$pattern" "$PROJECT_ROOT/mole" "$PROJECT_ROOT/install.sh" |
+    xargs -0 grep -nE "$pattern" "$PROJECT_ROOT/vole" |
     grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)
 if [[ -n "$matched" ]]; then
     echo "sysctl resolved through PATH: $matched"
@@ -1766,7 +1759,7 @@ printf '%s\n' '    /usr/bin/find /private/var/folders -type d \( -depth 3 ! -nam
 # flag on the next line slipped past a per-line match once.
 joined=$(find "$PROJECT_ROOT/lib" "$PROJECT_ROOT/bin" -name '*.sh' -print0 |
     xargs -0 awk 'FNR == 1 { buf = "" } /\\$/ { if (buf == "") start = FNR; buf = buf substr($0, 1, length($0) - 1) " "; next } { if (buf != "") { print FILENAME ":" start ":" buf $0; buf = "" } else print FILENAME ":" FNR ":" $0 }' \
-        "$PROJECT_ROOT/mole" "$PROJECT_ROOT/install.sh")
+        "$PROJECT_ROOT/vole")
 printf '%s\n' 'x.sh:1:    run_with_timeout 5 stat -f%m "$e"' | grep -qE ":.*$pattern" || { echo "matcher missed a joined line"; exit 1; }
 matched=$(printf '%s\n' "$joined" | grep -E "$pattern" |
     grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)
@@ -1908,7 +1901,7 @@ PROBE
 @test "HOME is shown as ~ through mole_tilde_path, never a string-prefix patsub" {
     # ${path/#$HOME/~} cuts a sibling such as /Users/tester to ~er, and bash 5.3+
     # tilde-expands the literal ~ so the replacement does nothing at all.
-    run grep -rnE '^[^#]*/#\$\{?HOME\}?/' "$PROJECT_ROOT/mole" "$PROJECT_ROOT/bin" "$PROJECT_ROOT/lib"
+    run grep -rnE '^[^#]*/#\$\{?HOME\}?/' "$PROJECT_ROOT/vole" "$PROJECT_ROOT/bin" "$PROJECT_ROOT/lib"
     [ "$status" -eq 1 ]
     run grep -rcE '^[^#]*mole_tilde_path "' "$PROJECT_ROOT/bin" "$PROJECT_ROOT/lib"
     local total=0 count

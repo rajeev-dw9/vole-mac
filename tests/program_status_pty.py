@@ -24,13 +24,13 @@ def states(output):
     found = []
     for report in REPORT.findall(output):
         fields = dict(pair.split('=', 1) for pair in report.decode('ascii').split(':'))
-        assert fields.get('app') == 'mole', fields
+        assert fields.get('app') == 'vole', fields
         found.append(fields['state'])
     return found
 
 
 def run(name, script, expected, keys=b'', menu=False, required=b''):
-    with tempfile.TemporaryDirectory(prefix='mole-program-status-') as home:
+    with tempfile.TemporaryDirectory(prefix='vole-program-status-') as home:
         stub_root = Path(home) / 'stub'
         (stub_root / 'bin').mkdir(parents=True)
         stub = stub_root / 'bin' / 'clean.sh'
@@ -40,7 +40,7 @@ def run(name, script, expected, keys=b'', menu=False, required=b''):
         env = dict(os.environ, HOME=home, TERM='xterm-256color', TEST_ROOT=str(root),
                    STUB_ROOT=str(stub_root), MOLE_TEST_MODE='1', MOLE_SKIP_MAIN='1',
                    MOLE_TEST_NO_AUTH='1')
-        child = 'source "$TEST_ROOT/mole"; ' + script
+        child = 'source "$TEST_ROOT/vole"; ' + script
         # Keep the controlling terminal open after Bash exits, and survive the
         # same foreground Ctrl-C the menu receives.
         keeper = ('import subprocess,time,signal; signal.signal(signal.SIGINT,lambda *a:None); '
@@ -100,15 +100,14 @@ run('redirected output', '(run_mole_command "$STUB_ROOT/bin/clean.sh") > "$HOME/
 # Exercise both dispatch decisions on a terminal. Stand in for the Go UI and
 # disable network checks in the fixture so the only output under test is Mole's.
 analyze = r'''
-cp "$TEST_ROOT/mole" "$STUB_ROOT/"
+cp "$TEST_ROOT/vole" "$STUB_ROOT/"
 cp -R "$TEST_ROOT/lib" "$STUB_ROOT/"
-printf '\ncheck_for_updates() { :; }\n' >> "$STUB_ROOT/lib/manage/update.sh"
 cp "$TEST_ROOT/bin/analyze.sh" "$STUB_ROOT/bin/"
 cp "$STUB_ROOT/bin/clean.sh" "$STUB_ROOT/bin/analyze-go"
 cd "$STUB_ROOT"
 mkdir ./--json ./--help
 unset MOLE_SKIP_MAIN
-./mole analyze '''
+./vole analyze '''
 
 run('JSON option before separator', analyze + '--json -- --json', [],
     required=b'stub ran --json -- --json')

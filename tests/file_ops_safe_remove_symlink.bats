@@ -243,7 +243,7 @@ EOF
 @test "safe_remove refuses a dangling symlink through an intermediate dangling symlink into /etc" {
     local middle="$SANDBOX/middle"
     local outer="$SANDBOX/outer"
-    ln -s "/etc/mole-review-missing" "$middle"
+    ln -s "/etc/vole-review-missing" "$middle"
     ln -s "middle/child" "$outer"
 
     run /bin/bash --noprofile --norc <<EOF
@@ -282,7 +282,7 @@ EOF
     local clean_parent="$SANDBOX/clean_parent"
     mkdir -p -- "$nl_dir"
     ln -s -- "$nl_dir" "$clean_parent"
-    ln -s -- "/etc/mole-review-missing" "$nl_dir/middle"
+    ln -s -- "/etc/vole-review-missing" "$nl_dir/middle"
     ln -s -- "middle/child" "$nl_dir/link_in_nl_parent"
 
     run /bin/bash --noprofile --norc <<EOF

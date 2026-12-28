@@ -418,7 +418,7 @@ mole_find_knows_dataless() {
 }
 
 mole_purge_read_paths_config() {
-    local config_file="${1:-$HOME/.config/mole/purge_paths}"
+    local config_file="${1:-$HOME/.config/vole/purge_paths}"
     local path_mode="${2:-resolved}"
     [[ -f "$config_file" ]] || return 0
 

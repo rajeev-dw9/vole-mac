@@ -863,7 +863,7 @@ EOF
     }
     [[ "$(grep -c "^DELETE:$fixture_home/Applications/RootOwned.app:false$" "$trace" 2> /dev/null || true)" -eq 1 ]] || return 1
     [[ "$output" != *"UNEXPECTED_SUDO"* ]] || return 1
-    [[ "$output" != *"cannot be removed safely by Mole"* ]]
+    [[ "$output" != *"cannot be removed safely by Vole"* ]]
 }
 
 @test "batch uninstall continues when best-effort teardown steps time out" {
@@ -973,18 +973,18 @@ set -uo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/uninstall/batch.sh"
 root="$HOME/vols-1735"
-rm -rf "$root"; mkdir -p "$root/Readable/Good.app" "$root/Backups of mole-test"
-chmod 000 "$root/Backups of mole-test"
+rm -rf "$root"; mkdir -p "$root/Readable/Good.app" "$root/Backups of vole-test"
+chmod 000 "$root/Backups of vole-test"
 out="$HOME/scan-1735.out"
 _MOLE_UNINSTALL_SCAN_UNREADABLE=""
 rc=0
 _uninstall_materialize_complete_find0 "$out" "$((SECONDS + 30))" "$root" -mindepth 1 -maxdepth 2 -iname '*.app' || rc=$?
-chmod 755 "$root/Backups of mole-test"
+chmod 755 "$root/Backups of vole-test"
 echo "RC=$rc"
 echo "UNREADABLE=${_MOLE_UNINSTALL_SCAN_UNREADABLE}"
 tr '\0' '\n' < "$out"
 # A fully readable tree leaves it empty.
-rm -rf "$root/Backups of mole-test"
+rm -rf "$root/Backups of vole-test"
 _MOLE_UNINSTALL_SCAN_UNREADABLE=""
 rc=0
 _uninstall_materialize_complete_find0 "$out" "$((SECONDS + 30))" "$root" -mindepth 1 -maxdepth 2 -iname '*.app' || rc=$?
@@ -992,7 +992,7 @@ echo "CLEAN_RC=$rc CLEAN_UNREADABLE=[${_MOLE_UNINSTALL_SCAN_UNREADABLE}]"
 EOF
 	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
 	[[ "$output" == *"RC=$MOLE_UNINSTALL_SCAN_PARTIAL"* || "$output" == *"RC=3"* ]] || { echo "$output"; return 1; }
-	[[ "$output" == *"UNREADABLE=$HOME/vols-1735/Backups of mole-test"* ]] || { echo "$output"; return 1; }
+	[[ "$output" == *"UNREADABLE=$HOME/vols-1735/Backups of vole-test"* ]] || { echo "$output"; return 1; }
 	[[ "$output" == *"Good.app"* ]] || { echo "$output"; return 1; }
 	[[ "$output" == *"CLEAN_RC=0 CLEAN_UNREADABLE=[]"* ]] || { echo "$output"; return 1; }
 }
@@ -1004,7 +1004,7 @@ EOF
 	# would carry into the preview as part of the name.
 	cat > "$stub_bin/find" << 'STUB'
 #!/bin/bash
-printf "find: \xe2\x80\x98%s/Backups of mole-test\xe2\x80\x99: Permission denied\n" "$1" >&2
+printf "find: \xe2\x80\x98%s/Backups of vole-test\xe2\x80\x99: Permission denied\n" "$1" >&2
 exit 1
 STUB
 	chmod +x "$stub_bin/find"
@@ -1013,18 +1013,18 @@ set -uo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 source "$PROJECT_ROOT/lib/uninstall/batch.sh"
 root="$HOME/vols-gnu-1735"
-rm -rf "$root"; mkdir -p "$root/Readable/Good.app" "$root/Backups of mole-test"
-chmod 000 "$root/Backups of mole-test"
+rm -rf "$root"; mkdir -p "$root/Readable/Good.app" "$root/Backups of vole-test"
+chmod 000 "$root/Backups of vole-test"
 _MOLE_UNINSTALL_SCAN_UNREADABLE=""
 rc=0
 _uninstall_materialize_complete_find0 "$HOME/scan-gnu-1735.out" "$((SECONDS + 30))" "$root" -mindepth 1 -maxdepth 2 -iname '*.app' || rc=$?
-chmod 755 "$root/Backups of mole-test"
+chmod 755 "$root/Backups of vole-test"
 echo "UNREADABLE=[${_MOLE_UNINSTALL_SCAN_UNREADABLE}]"
 tr '\0' '\n' < "$HOME/scan-gnu-1735.out"
 EOF
 	rm -rf "$stub_bin"
 	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
-	[[ "$output" == *"UNREADABLE=[$HOME/vols-gnu-1735/Backups of mole-test]"* ]] || { echo "$output"; return 1; }
+	[[ "$output" == *"UNREADABLE=[$HOME/vols-gnu-1735/Backups of vole-test]"* ]] || { echo "$output"; return 1; }
 	[[ "$output" == *"Good.app"* ]] || { echo "$output"; return 1; }
 }
 
@@ -1108,7 +1108,7 @@ ensure_sudo_session() { return 1; }
 uninstall_live_bundle_has_other_install() {
 	_MOLE_UNINSTALL_LIVE_SIBLING_FINGERPRINT=""
 	_MOLE_UNINSTALL_LIVE_SIBLING_PATHS=()
-	_MOLE_UNINSTALL_SCAN_UNREADABLE='/Volumes/Backups of mole-test\new'
+	_MOLE_UNINSTALL_SCAN_UNREADABLE='/Volumes/Backups of vole-test\new'
 	return "$MOLE_UNINSTALL_SCAN_PARTIAL"
 }
 stop_launch_services() { :; }
@@ -1137,7 +1137,7 @@ EOF
     local header_line app_line note_line
     header_line=$(printf '%s\n' "$output" | grep -n 'Files to be removed' | head -1 | cut -d: -f1)
     app_line=$(printf '%s\n' "$output" | grep -n ' Managed .*0B' | head -1 | cut -d: -f1)
-    note_line=$(printf '%s\n' "$output" | grep -nF 'Shared leftovers kept (cannot read /Volumes/Backups of mole-test\new)' | head -1 | cut -d: -f1)
+    note_line=$(printf '%s\n' "$output" | grep -nF 'Shared leftovers kept (cannot read /Volumes/Backups of vole-test\new)' | head -1 | cut -d: -f1)
     [[ -n "$header_line" && -n "$app_line" && -n "$note_line" ]] || { echo "$output"; return 1; }
     [[ $app_line -gt $header_line && $note_line -eq $((app_line + 1)) ]] || { echo "$output"; return 1; }
     [[ "$output" != *"UNEXPECTED_"* ]] || return 1
@@ -1317,7 +1317,7 @@ EOF
     [[ -s "$fixture_home/inventory.trace" ]] || { echo "$output"; return 1; }
 
     [ "$status" -eq 0 ] || return 1
-    [[ "$output" == *"cannot be removed safely by Mole from this location"* ]] || return 1
+    [[ "$output" == *"cannot be removed safely by Vole from this location"* ]] || return 1
     [[ "$output" == *"Move it to Trash in Finder"* ]] || return 1
     [[ "$output" == *"protected containers and app data untouched"* ]] || return 1
     [[ "$output" != *"UNEXPECTED_"* ]]
@@ -1365,7 +1365,7 @@ EOF
         echo "$output"
         return 1
     }
-    [[ "$output" == *"cannot be removed safely by Mole from this location"* ]] || return 1
+    [[ "$output" == *"cannot be removed safely by Vole from this location"* ]] || return 1
     [[ "$output" != *"UNEXPECTED_"* ]]
 }
 
@@ -2766,7 +2766,7 @@ grep -q "Review only: ~/system/com.example.review.helper" "$HOME/output.log"
 # The summary states the count, not the paths: they were already listed above
 # the confirmation prompt, so the path must appear exactly once in the run.
 [[ "$(grep -cF "~/system/com.example.review.helper" "$HOME/output.log")" -eq 1 ]] || exit 1
-grep -q "Kept 1 system-level path, which Mole never removes" "$HOME/output.log"
+grep -q "Kept 1 system-level path, which Vole never removes" "$HOME/output.log"
 # Keeping system paths is the designed outcome, so the run is not "incomplete".
 ! grep -q "Uninstall incomplete" "$HOME/output.log" || exit 1
 grep -q "Uninstall complete" "$HOME/output.log"
@@ -3128,7 +3128,7 @@ cat > "$app_path/Contents/Info.plist" << 'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleExecutable</key><string>TestApp</string>
-  <key>CFBundleIdentifier</key><string>com.example.TestApp&quot; to display dialog &quot;mole</string>
+  <key>CFBundleIdentifier</key><string>com.example.TestApp&quot; to display dialog &quot;vole</string>
 </dict></plist>
 PLIST
 

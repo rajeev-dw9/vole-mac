@@ -16,11 +16,11 @@ setup() {
         return 1
     fi
     rm -rf "$HOME/Library"
-    mkdir -p "$HOME/Library/Logs/mole"
+    mkdir -p "$HOME/Library/Logs/vole"
 }
 
 write_history_logs() {
-    cat > "$HOME/Library/Logs/mole/operations.log" <<'EOF'
+    cat > "$HOME/Library/Logs/vole/operations.log" <<'EOF'
 # ========== clean session started at 2026-05-24 10:00:00 ==========
 [2026-05-24 10:00:01] [clean] REMOVED /tmp/cache one (2KB)
 [2026-05-24 10:00:02] [clean] TRASHED /tmp/Old App.app (4KB)
@@ -32,8 +32,8 @@ write_history_logs() {
 # ========== purge session ended at 2026-05-24 11:00:02, 1 items, 10KB ==========
 EOF
 
-    printf '2026-05-24T10:00:02+0000\ttrash\t4\tok\t/tmp/Old App.app\n' > "$HOME/Library/Logs/mole/deletions.log"
-    printf '2026-05-24T11:00:01+0000\tpermanent\t10\tdry-run\t/tmp/build\n' >> "$HOME/Library/Logs/mole/deletions.log"
+    printf '2026-05-24T10:00:02+0000\ttrash\t4\tok\t/tmp/Old App.app\n' > "$HOME/Library/Logs/vole/deletions.log"
+    printf '2026-05-24T11:00:01+0000\tpermanent\t10\tdry-run\t/tmp/build\n' >> "$HOME/Library/Logs/vole/deletions.log"
 }
 
 @test "operation log writers keep control characters inside one audit record" {
@@ -45,7 +45,7 @@ log_operation clean SKIPPED $'/tmp/example\n[2026-10-07 12:00:00] [clean] REMOVE
 operation_log_command command clean
 append_log_lines "$OPERATIONS_LOG_FILE" "[2026-10-07 12:00:00] [$command] REMOVED "$'/tmp/batch\n[2026-10-07 12:00:00] [clean] FAILED /tmp/forged'" (batch)"
 log_operation_session_end clean 1 0
-"$PROJECT_ROOT/mole" history --json
+"$PROJECT_ROOT/vole" history --json
 EOF
     [ "$status" -eq 0 ]
     printf '%s\n' "$output" | python3 -c '
@@ -55,12 +55,12 @@ assert s["operation_count"] == 2, s
 assert s["actions"]["removed"] == 1 and s["actions"]["skipped"] == 1, s
 assert s["actions"]["failed"] == 0, s
 '
-    run python3 -c 'import pathlib,sys; b=pathlib.Path(sys.argv[1]).read_bytes(); assert b"\\n[2026" in b; assert not any(c < 32 and c != 10 or c == 127 for c in b)' "$HOME/Library/Logs/mole/operations.log"
+    run python3 -c 'import pathlib,sys; b=pathlib.Path(sys.argv[1]).read_bytes(); assert b"\\n[2026" in b; assert not any(c < 32 and c != 10 or c == 127 for c in b)' "$HOME/Library/Logs/vole/operations.log"
     [ "$status" -eq 0 ]
 }
 
 @test "audit logs keep backslash names verbatim while control bytes stay escaped" {
-    local log_dir="$HOME/Library/Logs/mole"
+    local log_dir="$HOME/Library/Logs/vole"
     run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" MOLE_TEST_NO_AUTH=1 MOLE_DELETE_LOG="$log_dir/deletions.log" /bin/bash --noprofile --norc <<'EOF'
 set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
@@ -95,7 +95,7 @@ assert not any(c < 32 and c != 10 or c == 127 for c in b), b
 ' "$log_dir/operations.log"
     [ "$status" -eq 0 ]
 
-    run env HOME="$HOME" MOLE_DELETE_LOG="$log_dir/deletions.log" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" MOLE_DELETE_LOG="$log_dir/deletions.log" "$PROJECT_ROOT/vole" history --json
     [ "$status" -eq 0 ]
     printf '%s\n' "$output" | WORK_DIR="$HOME/work" python3 -c '
 import json, os, sys
@@ -128,7 +128,7 @@ assert not any(c < 32 and c != 10 or c == 127 for c in b)
 assert b"a\\x1bb\\x1b\\x1bc\n" in b and b"a\\nb\\n\\nc\n" in b and b"a\\tb\\t\\tc\n" in b
 assert b"\n\\x7f\n" in b and b"\n\\x01\n" in b
 assert b"\n\\\n" in b and b"a\\b\\\\c\n" in b, "backslash must stay literal"
-' "$HOME/Library/Logs/mole/operations.log"
+' "$HOME/Library/Logs/vole/operations.log"
     [ "$status" -eq 0 ]
 }
 
@@ -139,14 +139,14 @@ assert b"\n\\\n" in b and b"a\\b\\\\c\n" in b, "backslash must stay literal"
         printf '[2026-05-24 10:00:01] [clean] REMOVED /tmp/cache one (2KB)\n'
         printf '# ========== clean session ended at 2026-05-24 10:00:05, 1 items, %s[2J6KB ==========\n' "$esc"
         printf '[2026-05-24 10:01:00] [cl%s[31mean] REMOVED /tmp/other (1KB)\n' "$esc"
-    } > "$HOME/Library/Logs/mole/operations.log"
+    } > "$HOME/Library/Logs/vole/operations.log"
     {
         printf '2026-05-24T10:00:02+0000\ttrash\t4\tok\t/tmp/Old App.app\n'
         printf '2026-05-24T10:00:03+0000%s[2J\ttrash\t4\tok\t/tmp/evil%s[31mRED\rend\n' "$esc" "$esc"
         printf '2026-05-24T10:00:04+0000\tperm%s]0;title\a\t4\tok\t/tmp/mode\n' "$esc"
-    } > "$HOME/Library/Logs/mole/deletions.log"
+    } > "$HOME/Library/Logs/vole/deletions.log"
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history
     [ "$status" -eq 0 ]
     # Positive controls: the escaped spellings and the clean row are present.
     [[ "$output" == *'/tmp/evil\x1b[31mRED\rend'* ]] || return 1
@@ -159,12 +159,12 @@ assert b"\n\\\n" in b and b"a\\b\\\\c\n" in b, "backslash must stay literal"
     printf '%s\n' "$output" | python3 -c '
 import sys
 lines = sys.stdin.buffer.read().split(b"\n")
-bad = [l for l in lines if b"\x1b" in l and b"Mole History" not in l]
+bad = [l for l in lines if b"\x1b" in l and b"Vole History" not in l]
 assert not bad, bad
 assert not any(b"\r" in l or b"\x07" in l for l in lines), lines
 '
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [ "$status" -eq 0 ]
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -179,9 +179,9 @@ assert any(s["size"] == "\x1b[2J6KB" for s in data["sessions"]), data["sessions"
 @test "mo history summarizes operation sessions and deletion audit" {
     write_history_logs
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history
     [ "$status" -eq 0 ]
-    [[ "$output" == *"Mole History"* ]] || return 1
+    [[ "$output" == *"Vole History"* ]] || return 1
     [[ "$output" == *"purge"* ]] || return 1
     [[ "$output" == *"1 items, 10KB"* ]] || return 1
     [[ "$output" == *"clean"* ]] || return 1
@@ -192,7 +192,7 @@ assert any(s["size"] == "\x1b[2J6KB" for s in data["sessions"]), data["sessions"
 @test "mo history --json returns stable parseable fields" {
     write_history_logs
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [ "$status" -eq 0 ]
 
     printf '%s\n' "$output" | python3 -c '
@@ -214,18 +214,18 @@ assert data["deletions"][1]["path"] == "/tmp/Old App.app"
 }
 
 @test "mo history preserves failed optimize task counts" {
-    cat > "$HOME/Library/Logs/mole/operations.log" <<'EOF'
+    cat > "$HOME/Library/Logs/vole/operations.log" <<'EOF'
 # ========== optimize session started at 2026-05-24 12:00:00 ==========
 [2026-05-24 12:00:01] [optimize] TASK_FAILED disk_verify (task outcome)
 [2026-05-24 12:00:02] [optimize] TASK_FAILED periodic_maintenance (task outcome)
 # ========== optimize session ended at 2026-05-24 12:00:05, 3 items, 0B ==========
 EOF
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history
     [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
     [[ "$output" == *"2 optimize tasks failed"* ]] || return 1
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
     printf '%s\n' "$output" | python3 -c '
 import json
@@ -239,7 +239,7 @@ assert data["sessions"][0]["failed_tasks"] == 2
 }
 
 @test "operation logging writes the canonical failed task action" {
-    local log_file="$HOME/Library/Logs/mole/task-outcome.log"
+    local log_file="$HOME/Library/Logs/vole/task-outcome.log"
     run env HOME="$HOME" PROJECT_ROOT="$PROJECT_ROOT" OPERATIONS_LOG_FILE="$log_file" /bin/bash --noprofile --norc <<'EOF'
 set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
@@ -263,7 +263,7 @@ log_operation clean REMOVED /tmp/real 4KB
 log_operation_session_end clean 1 4
 EOF
     [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
-    local log_file="$HOME/Library/Logs/mole/operations.log"
+    local log_file="$HOME/Library/Logs/vole/operations.log"
     run python3 - "$log_file" <<'EOF'
 import re, sys
 lines = [l for l in open(sys.argv[1]).read().splitlines() if l]
@@ -280,7 +280,7 @@ assert lines[3].startswith("# ========== clean run="), lines[3]
 assert "] [clean run=" in lines[4], lines[4]
 EOF
     [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -290,16 +290,16 @@ assert sorted(s["command"] for s in sessions) == ["clean", "clean-dry-run"], ses
 }
 
 @test "uninstall help and rejected flags open or end no operation session" {
-    local log_file="$HOME/Library/Logs/mole/operations.log"
+    local log_file="$HOME/Library/Logs/vole/operations.log"
     rm -f "$log_file"
-    run env HOME="$HOME" MOLE_TEST_NO_AUTH=1 "$PROJECT_ROOT/mole" uninstall --help
+    run env HOME="$HOME" MOLE_TEST_NO_AUTH=1 "$PROJECT_ROOT/vole" uninstall --help
     [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
-    run env HOME="$HOME" MOLE_TEST_NO_AUTH=1 "$PROJECT_ROOT/mole" uninstall --bogus-flag
+    run env HOME="$HOME" MOLE_TEST_NO_AUTH=1 "$PROJECT_ROOT/vole" uninstall --bogus-flag
     [[ "$status" -ne 0 ]] || return 1
     # The command's EXIT cleanup still runs; an end marker without a start
     # was listed by mo history as an uninstall run.
     ! grep -q "session" "$log_file" 2> /dev/null || { cat "$log_file"; return 1; }
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -314,9 +314,9 @@ assert sessions == [], sessions
         printf '2026-05-24T10:00:00+0000\ttrash\t4\tok\t/tmp/first\n'
         printf '\n\t\t\nmalformed\ttrash\t4\n'
         printf '2026-05-24T10:00:02+0000\tpermanent\t12\tdry-run\t%s' "$last_path"
-    } > "$HOME/Library/Logs/mole/deletions.log"
+    } > "$HOME/Library/Logs/vole/deletions.log"
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [ "$status" -eq 0 ]
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -331,7 +331,7 @@ assert rows == [
 }
 
 @test "bounded deletion history keeps the newest valid rows in file order" {
-    local audit_log="$HOME/Library/Logs/mole/deletions.log"
+    local audit_log="$HOME/Library/Logs/vole/deletions.log"
     local i
     for i in 1 2 3 4 5 6 7; do
         printf 't%s\tm%s\t%s\ts%s\tp%s\n' "$i" "$i" "$i" "$i" "$i"
@@ -360,7 +360,7 @@ BASH
 }
 
 @test "bounded deletion history parses only the suffix of each well-formed log" {
-    local audit_log="$HOME/Library/Logs/mole/deletions.log"
+    local audit_log="$HOME/Library/Logs/vole/deletions.log"
     local i
     for ((i = 1; i <= 100; i++)); do
         printf 't%s\ttrash\t1\tok\tp%s\n' "$i" "$i"
@@ -385,7 +385,7 @@ BASH
 }
 
 @test "bounded deletion history retries both logs on a blank suffix row or failed tail" {
-    local audit_log="$HOME/Library/Logs/mole/deletions.log"
+    local audit_log="$HOME/Library/Logs/vole/deletions.log"
     printf 't1\ttrash\t1\tok\told\n' > "$audit_log.old"
     printf 't2\ttrash\t2\tok\tfirst\nt3\ttrash\t3\tok\tlast\n\n' > "$audit_log"
 
@@ -405,11 +405,11 @@ BASH
 }
 
 @test "mo history --json escapes unusual path characters" {
-    : > "$HOME/Library/Logs/mole/operations.log"
+    : > "$HOME/Library/Logs/vole/operations.log"
     weird_path=$'/tmp/unicode-\xe9\x9b\xaa-quote"slash\\tab\tbackspace\bformfeed\fend'
-    printf '2026-05-24T10:00:02+0000\ttrash\t4\tok\t%s\n' "$weird_path" > "$HOME/Library/Logs/mole/deletions.log"
+    printf '2026-05-24T10:00:02+0000\ttrash\t4\tok\t%s\n' "$weird_path" > "$HOME/Library/Logs/vole/deletions.log"
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [ "$status" -eq 0 ]
 
     printf '%s\n' "$output" | python3 -c '
@@ -463,14 +463,14 @@ import os
 from pathlib import Path
 import subprocess
 
-log_dir = Path(os.environ["HOME"]) / "Library/Logs/mole"
+log_dir = Path(os.environ["HOME"]) / "Library/Logs/vole"
 operations = (b"# ========== cl\xffean session started at 2026-05-24 10:00:00 ==========\n"
               b"[2026-05-24 10:00:01] [cl\xffean] SKIPPED /kept (whitelist)\n")
 deletions = (b"2026-05-24T10:00:02+0000\ttrash\t4\tok\t/tmp/bad\xff-\xed\xa0\x80-"
              + "雪🙂".encode() + b"\n")
 (log_dir / "operations.log").write_bytes(operations)
 (log_dir / "deletions.log").write_bytes(deletions)
-result = subprocess.run([os.environ["PROJECT_ROOT"] + "/mole", "history", "--json"],
+result = subprocess.run([os.environ["PROJECT_ROOT"] + "/vole", "history", "--json"],
                         capture_output=True, check=True, env=dict(os.environ, LC_ALL="C"))
 data = json.loads(result.stdout.decode("utf-8"))
 assert data["sessions"][0]["command"] == "cl\ufffdean", data
@@ -484,7 +484,7 @@ PYTEST
 @test "mo history --limit caps sessions and deletion entries" {
     write_history_logs
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --limit 1
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --limit 1
     [ "$status" -eq 0 ]
     [[ "$output" == *"purge"* ]] || return 1
     [[ "$output" != *"clean      2026-05-24 10:00:00"* ]] || return 1
@@ -495,7 +495,7 @@ PYTEST
 @test "mo history --limit accepts decimal values with leading zeros" {
     write_history_logs
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --limit 0001
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --limit 0001
     [ "$status" -eq 0 ]
     [[ "$output" == *"purge"* ]] || return 1
     [[ "$output" != *"clean      2026-05-24 10:00:00"* ]] || return 1
@@ -503,22 +503,22 @@ PYTEST
 }
 
 @test "mo history handles empty logs" {
-    : > "$HOME/Library/Logs/mole/operations.log"
+    : > "$HOME/Library/Logs/vole/operations.log"
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history
     [ "$status" -eq 0 ]
     [[ "$output" == *"No operation history yet"* ]] || return 1
     [[ "$output" == *"No deletion audit entries yet"* ]]
 }
 
 @test "mo history tolerates malformed session summaries" {
-    cat > "$HOME/Library/Logs/mole/operations.log" <<'EOF'
+    cat > "$HOME/Library/Logs/vole/operations.log" <<'EOF'
 # ========== clean session started at 2026-05-24 10:00:00 ==========
 [2026-05-24 10:00:01] [clean] REMOVED /tmp/cache (2KB)
 # ========== clean session ended at malformed summary ==========
 EOF
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history
     [ "$status" -eq 0 ]
     [[ "$output" == *"clean      2026-05-24 10:00:00, 0 items, 0B"* ]] || return 1
     [[ "$output" == *"removed 1, ended malformed summary"* ]] || return 1
@@ -527,7 +527,7 @@ EOF
 
 @test "mo history attributes interleaved sessions of different commands by command" {
     # A dry-run purge started while a real clean was still running.
-    cat > "$HOME/Library/Logs/mole/operations.log" <<'EOF'
+    cat > "$HOME/Library/Logs/vole/operations.log" <<'EOF'
 # ========== clean session started at 2026-05-24 10:00:00 ==========
 [2026-05-24 10:00:01] [clean] REMOVED /tmp/one (1KB)
 # ========== purge session started at 2026-05-24 10:01:00 ==========
@@ -540,7 +540,7 @@ EOF
 [2026-05-24 11:00:01] [uninstall] TRASHED /tmp/Old.app (1KB)
 EOF
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [ "$status" -eq 0 ] || return 1
 
     printf '%s\n' "$output" | python3 -c '
@@ -615,7 +615,7 @@ try:
     step(second, "end-second", final=True)
     step(first, "end-first", final=True)
     result = subprocess.run(
-        [root + "/mole", "history", "--json"],
+        [root + "/vole", "history", "--json"],
         check=True, capture_output=True, text=True, timeout=10,
     )
     sessions = json.loads(result.stdout)["sessions"]
@@ -640,7 +640,7 @@ PY
 }
 
 @test "mo history marks ambiguous legacy runs without inventing identities or dropping actions" {
-    cat > "$HOME/Library/Logs/mole/operations.log" <<'EOF'
+    cat > "$HOME/Library/Logs/vole/operations.log" <<'EOF'
 # ========== clean session started at 2026-05-24 10:00:00 ==========
 [2026-05-24 10:00:01] [clean] REMOVED /tmp/first (1KB)
 # ========== clean session started at 2026-05-24 10:01:00 ==========
@@ -649,7 +649,7 @@ PY
 [2026-05-24 10:02:30] [clean] REMOVED /tmp/late-first (1KB)
 # ========== clean session ended at 2026-05-24 10:03:00, 1 items, 1KB ==========
 EOF
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -659,7 +659,7 @@ assert all(s["attribution"] == "ambiguous" for s in sessions), sessions
 assert sum(s["actions"]["removed"] for s in sessions) == 2, sessions
 assert sum(s["actions"]["failed"] for s in sessions) == 1, sessions
 '
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history
     [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
     [[ "$output" == *"legacy run attribution uncertain"* ]] || return 1
 }
@@ -674,7 +674,7 @@ MO_NO_OPLOG=1 log_operation_session_end clean 1 1
 log_operation clean SKIPPED /tmp/outside whitelist
 EOF
     [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -707,7 +707,7 @@ log_operation clean SKIPPED /tmp/parent-kept whitelist
 kill -TERM "$$"
 EOF
     [[ "$status" -eq 143 ]] || { echo "$output"; return 1; }
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -725,7 +725,7 @@ assert child["operation_count"] == 1, child
 }
 
 @test "mo history retains identified runs across missing markers and ignores malformed identities" {
-    cat > "$HOME/Library/Logs/mole/operations.log" <<'EOF'
+    cat > "$HOME/Library/Logs/vole/operations.log" <<'EOF'
 [2026-05-24 10:00:01] [clean run=left] REMOVED /tmp/first (1KB)
 # ========== purge session started at 2026-05-24 10:01:00 ==========
 [2026-05-24 10:01:01] [purge] TRASHED /tmp/legacy (1KB)
@@ -737,7 +737,7 @@ assert child["operation_count"] == 1, child
 # ========== purge session ended at 2026-05-24 10:04:00, 1 items, 1KB ==========
 # ========== clean run=left session ended at 2026-05-24 10:05:00, 1 items, 1KB ==========
 EOF
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -793,9 +793,9 @@ assert sum(s["operation_count"] for s in sessions) == 3, sessions
         printf '%s\n' '[2026-05-24 10:00:09] [clean run=a] REMOVED /tmp/8'
         printf '%s\n' '# ========== clean run=a session ended at 2026-05-24 10:01:00, 3 items, 3KB =========='
         printf '%s' '[2026-05-24 10:02:00] [clean run=a] REMOVED /tmp/after-end-no-newline'
-    } > "$HOME/Library/Logs/mole/operations.log"
+    } > "$HOME/Library/Logs/vole/operations.log"
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -819,7 +819,7 @@ log_operation_session_start uninstall
 log_operation uninstall SKIPPED /tmp/kept whitelist
 kill -TERM "$$"
 EOF
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -851,7 +851,7 @@ EOF
             [[ "$output" == *"RC=0"* ]] || { echo "$output"; return 1; }
         fi
     done
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -864,21 +864,21 @@ assert all(s["run_id"] and s["ended_at"] for s in sessions), sessions
 @test "mo history keeps sessions the log rotation moved to operations.log.old" {
     # Past 5 MB, rotate_log_once renames operations.log to operations.log.old
     # when the next command starts, even while another run is still writing.
-    cat > "$HOME/Library/Logs/mole/operations.log.old" <<'EOF'
+    cat > "$HOME/Library/Logs/vole/operations.log.old" <<'EOF'
 # ========== clean session started at 2026-05-24 10:00:00 ==========
 [2026-05-24 10:00:01] [clean] REMOVED /tmp/cache (2KB)
 # ========== clean session ended at 2026-05-24 10:00:02, 1 items, 2KB ==========
 # ========== uninstall session started at 2026-05-24 11:00:00 ==========
 [2026-05-24 11:00:01] [uninstall] TRASHED /tmp/Old App.app (4KB)
 EOF
-    cat > "$HOME/Library/Logs/mole/operations.log" <<'EOF'
+    cat > "$HOME/Library/Logs/vole/operations.log" <<'EOF'
 # ========== uninstall session ended at 2026-05-24 11:00:03, 1 items, 4KB ==========
 # ========== purge session started at 2026-05-24 12:00:00 ==========
 [2026-05-24 12:00:01] [purge] REMOVED /tmp/build (10KB)
 # ========== purge session ended at 2026-05-24 12:00:02, 1 items, 10KB ==========
 EOF
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [ "$status" -eq 0 ] || return 1
 
     printf '%s\n' "$output" | python3 -c '
@@ -899,11 +899,11 @@ assert sessions[2]["actions"]["removed"] == 1, sessions[2]
     printf '%s\n%s' \
         '# ========== uninstall session started at 2026-05-24 11:00:00 ==========' \
         '[2026-05-24 11:00:01] [uninstall] TRASHED /tmp/Old App.app (4KB)' \
-        > "$HOME/Library/Logs/mole/operations.log.old"
+        > "$HOME/Library/Logs/vole/operations.log.old"
     printf '%s\n' '# ========== uninstall session ended at 2026-05-24 11:00:03, 1 items, 4KB ==========' \
-        > "$HOME/Library/Logs/mole/operations.log"
+        > "$HOME/Library/Logs/vole/operations.log"
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [ "$status" -eq 0 ] || return 1
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -913,9 +913,9 @@ assert sessions[0]["ended_at"] == "2026-05-24 11:00:03", sessions[0]
 assert sessions[0]["actions"]["trashed"] == 1, sessions[0]
 '
 
-    chmod 000 "$HOME/Library/Logs/mole/operations.log"
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
-    chmod 644 "$HOME/Library/Logs/mole/operations.log"
+    chmod 000 "$HOME/Library/Logs/vole/operations.log"
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
+    chmod 644 "$HOME/Library/Logs/vole/operations.log"
     [ "$status" -eq 0 ] || return 1
     printf '%s\n' "$output" | sed -n '/^{/,$p' | python3 -c '
 import json, sys
@@ -929,13 +929,13 @@ assert sessions[0]["ended_at"] == "", sessions[0]
     {
         printf '2026-05-24T10:00:00+0000\ttrash\t4\tok\t/tmp/old-1\n'
         printf '2026-05-24T10:00:01+0000\tpermanent\t8\tok\t/tmp/old-2\n'
-    } > "$HOME/Library/Logs/mole/deletions.log.old"
+    } > "$HOME/Library/Logs/vole/deletions.log.old"
     {
         printf '2026-05-24T11:00:00+0000\ttrash\t12\tok\t/tmp/new-1\n'
         printf '2026-05-24T11:00:01+0000\tpermanent\t16\tdry-run\t/tmp/new-2\n'
-    } > "$HOME/Library/Logs/mole/deletions.log"
+    } > "$HOME/Library/Logs/vole/deletions.log"
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -944,7 +944,7 @@ assert [r["path"] for r in rows] == ["/tmp/new-2", "/tmp/new-1", "/tmp/old-2", "
 '
 
     # Limit wraps across .old and current, retaining the newest rows in order.
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json --limit 3
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json --limit 3
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -957,7 +957,7 @@ assert [r["path"] for r in rows] == ["/tmp/new-2", "/tmp/new-1", "/tmp/old-2"], 
     mkdir -p "$(dirname "$custom_log")"
     printf '2026-05-24T09:00:00+0000\ttrash\t2\tok\t/tmp/custom-old\n' > "${custom_log}.old"
     printf '2026-05-24T09:05:00+0000\ttrash\t3\tok\t/tmp/custom-new\n' > "$custom_log"
-    run env HOME="$HOME" MOLE_DELETE_LOG="$custom_log" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" MOLE_DELETE_LOG="$custom_log" "$PROJECT_ROOT/vole" history --json
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -970,11 +970,11 @@ assert [r["path"] for r in rows] == ["/tmp/custom-new", "/tmp/custom-old"], rows
     # An unterminated final row in .old must not merge with the first row of
     # the active log, and an unreadable or missing file must not drop the other.
     printf '2026-05-24T10:00:00+0000\ttrash\t4\tok\t/tmp/old-unterminated' \
-        > "$HOME/Library/Logs/mole/deletions.log.old"
+        > "$HOME/Library/Logs/vole/deletions.log.old"
     printf '2026-05-24T11:00:00+0000\tpermanent\t8\tok\t/tmp/current-row\n' \
-        > "$HOME/Library/Logs/mole/deletions.log"
+        > "$HOME/Library/Logs/vole/deletions.log"
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -982,9 +982,9 @@ rows = json.load(sys.stdin)["deletions"]
 assert [r["path"] for r in rows] == ["/tmp/current-row", "/tmp/old-unterminated"], rows
 '
 
-    chmod 000 "$HOME/Library/Logs/mole/deletions.log.old"
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
-    chmod 644 "$HOME/Library/Logs/mole/deletions.log.old"
+    chmod 000 "$HOME/Library/Logs/vole/deletions.log.old"
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
+    chmod 644 "$HOME/Library/Logs/vole/deletions.log.old"
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -992,9 +992,9 @@ rows = json.load(sys.stdin)["deletions"]
 assert [r["path"] for r in rows] == ["/tmp/current-row"], rows
 '
 
-    chmod 000 "$HOME/Library/Logs/mole/deletions.log"
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
-    chmod 644 "$HOME/Library/Logs/mole/deletions.log"
+    chmod 000 "$HOME/Library/Logs/vole/deletions.log"
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
+    chmod 644 "$HOME/Library/Logs/vole/deletions.log"
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -1002,8 +1002,8 @@ rows = json.load(sys.stdin)["deletions"]
 assert [r["path"] for r in rows] == ["/tmp/old-unterminated"], rows
 '
 
-    rm -f "$HOME/Library/Logs/mole/deletions.log"
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    rm -f "$HOME/Library/Logs/vole/deletions.log"
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -1013,10 +1013,10 @@ assert [r["path"] for r in rows] == ["/tmp/old-unterminated"], rows
 
     # A symlinked deletions.log.old -> deletions.log must not be read twice.
     printf '2026-05-24T12:00:00+0000\ttrash\t4\tok\t/tmp/only-once\n' \
-        > "$HOME/Library/Logs/mole/deletions.log"
-    rm -f "$HOME/Library/Logs/mole/deletions.log.old"
-    ln -s "$HOME/Library/Logs/mole/deletions.log" "$HOME/Library/Logs/mole/deletions.log.old"
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+        > "$HOME/Library/Logs/vole/deletions.log"
+    rm -f "$HOME/Library/Logs/vole/deletions.log.old"
+    ln -s "$HOME/Library/Logs/vole/deletions.log" "$HOME/Library/Logs/vole/deletions.log.old"
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -1026,7 +1026,7 @@ assert [r["path"] for r in rows] == ["/tmp/only-once"], rows
 }
 
 @test "mo history orders sessions started in the same second by their markers" {
-    cat > "$HOME/Library/Logs/mole/operations.log" <<'EOF'
+    cat > "$HOME/Library/Logs/vole/operations.log" <<'EOF'
 # ========== clean session started at 2026-05-24 10:00:00 ==========
 # ========== purge session started at 2026-05-24 10:00:00 ==========
 [2026-05-24 10:00:01] [purge] REMOVED /tmp/build (1KB)
@@ -1035,7 +1035,7 @@ assert [r["path"] for r in rows] == ["/tmp/only-once"], rows
 # ========== clean session ended at 2026-05-24 10:00:04, 1 items, 1KB ==========
 EOF
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [ "$status" -eq 0 ] || return 1
 
     printf '%s\n' "$output" | python3 -c '
@@ -1051,7 +1051,7 @@ assert sessions[1]["actions"]["removed"] == 1, sessions[1]
 
 @test "mo history still ends marker-less installer runs at the next session marker" {
     # mo installer logs operation lines but writes no session markers.
-    cat > "$HOME/Library/Logs/mole/operations.log" <<'EOF'
+    cat > "$HOME/Library/Logs/vole/operations.log" <<'EOF'
 [2026-05-02 10:00:01] [installer] TRASHED /tmp/first.dmg (1KB)
 # ========== clean session started at 2026-05-05 10:00:00 ==========
 [2026-05-05 10:00:01] [clean] REMOVED /tmp/cache (1KB)
@@ -1059,7 +1059,7 @@ assert sessions[1]["actions"]["removed"] == 1, sessions[1]
 [2026-05-10 10:00:01] [installer] TRASHED /tmp/second.dmg (1KB)
 EOF
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [ "$status" -eq 0 ] || return 1
 
     printf '%s\n' "$output" | python3 -c '
@@ -1077,7 +1077,7 @@ assert sessions[2]["actions"]["trashed"] == 1, sessions[2]
 @test "mo history closes parked marker-less sessions at the next marker and keeps marked ones" {
     # installer and uninstall write no start marker, so a start marker for
     # another command ends both even while installer waits behind uninstall.
-    cat > "$HOME/Library/Logs/mole/operations.log" <<'EOF'
+    cat > "$HOME/Library/Logs/vole/operations.log" <<'EOF'
 [2026-10-08 10:00:01] [installer] REMOVED /tmp/a (1KB)
 [2026-10-08 10:00:02] [uninstall] REMOVED /tmp/b (1KB)
 # ========== clean session started at 2026-10-08 10:00:03 ==========
@@ -1085,7 +1085,7 @@ assert sessions[2]["actions"]["trashed"] == 1, sessions[2]
 [2026-10-08 10:00:05] [installer] REMOVED /tmp/d (1KB)
 # ========== clean session ended at 2026-10-08 10:00:06, 1 items, 1KB ==========
 EOF
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [ "$status" -eq 0 ] || return 1
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -1098,7 +1098,7 @@ assert [s["command"] for s in sessions] == ["installer", "uninstall", "clean", "
 
     # A parked session that a start marker opened keeps waiting for its own
     # actions and end marker.
-    cat > "$HOME/Library/Logs/mole/operations.log" <<'EOF'
+    cat > "$HOME/Library/Logs/vole/operations.log" <<'EOF'
 # ========== purge session started at 2026-10-08 10:00:01 ==========
 [2026-10-08 10:00:02] [purge] REMOVED /tmp/a (1KB)
 [2026-10-08 10:00:03] [uninstall] REMOVED /tmp/b (1KB)
@@ -1107,7 +1107,7 @@ assert [s["command"] for s in sessions] == ["installer", "uninstall", "clean", "
 # ========== clean session ended at 2026-10-08 10:00:06, 0 items, 0B ==========
 # ========== purge session ended at 2026-10-08 10:00:07, 2 items, 2KB ==========
 EOF
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [ "$status" -eq 0 ] || return 1
     printf '%s\n' "$output" | python3 -c '
 import json, sys
@@ -1129,7 +1129,7 @@ import time
 
 home = os.environ["HOME"]
 root = os.environ["PROJECT_ROOT"]
-log = os.path.join(home, "Library/Logs/mole/operations.log")
+log = os.path.join(home, "Library/Logs/vole/operations.log")
 
 
 def write_log(ended):
@@ -1148,7 +1148,7 @@ def write_log(ended):
 def load_once(ended):
     write_log(ended)
     start = time.perf_counter()
-    subprocess.run([root + "/mole", "history", "--json"], env=dict(os.environ, HOME=home),
+    subprocess.run([root + "/vole", "history", "--json"], env=dict(os.environ, HOME=home),
                    stdout=subprocess.DEVNULL, check=True)
     return time.perf_counter() - start
 
@@ -1170,11 +1170,11 @@ PY
 @test "mo history does not create logs when none exist" {
     rm -rf "$HOME/Library"
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history
     [ "$status" -eq 0 ]
     [[ "$output" == *"No operation history yet"* ]] || return 1
-    [ ! -e "$HOME/Library/Logs/mole/operations.log" ]
-    [ ! -e "$HOME/Library/Logs/mole/mole.log" ]
+    [ ! -e "$HOME/Library/Logs/vole/operations.log" ]
+    [ ! -e "$HOME/Library/Logs/vole/vole.log" ]
 }
 
 @test "mo history early dispatch respects source guard" {
@@ -1184,42 +1184,42 @@ set -euo pipefail
 set -- history
 MOLE_TEST_MODE=1
 MOLE_SKIP_MAIN=1
-source "$PROJECT_ROOT/mole"
+source "$PROJECT_ROOT/vole"
 echo sourced
 '
     [ "$status" -eq 0 ]
     [[ "$output" == *"sourced"* ]] || return 1
-    [[ "$output" != *"Mole History"* ]]
+    [[ "$output" != *"Vole History"* ]]
 }
 
 @test "mo history early dispatch keeps global debug flag behavior" {
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" --debug history --limit 0001
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" --debug history --limit 0001
     [ "$status" -eq 0 ]
-    [[ "$output" == *"Mole History"* ]] || return 1
+    [[ "$output" == *"Vole History"* ]] || return 1
     [[ "$output" != *"Unknown option"* ]] || return 1
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --debug --limit 0001
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --debug --limit 0001
     [ "$status" -eq 0 ]
-    [[ "$output" == *"Mole History"* ]] || return 1
+    [[ "$output" == *"Vole History"* ]] || return 1
     [[ "$output" != *"Unknown option"* ]]
 }
 
 @test "mo history rejects unknown options" {
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --bad-option
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --bad-option
     [ "$status" -eq 1 ]
-    [[ "$output" == *"Unknown option for mo history"* ]]
+    [[ "$output" == *"Unknown option for vole history"* ]]
 }
 
 @test "mo history rejects invalid limit values" {
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --limit nope
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --limit nope
     [ "$status" -eq 1 ]
     [[ "$output" == *"Invalid value for --limit"* ]] || return 1
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --limit 500
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --limit 500
     [ "$status" -eq 1 ]
     [[ "$output" == *"Invalid value for --limit"* ]] || return 1
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --limit 999999999999999999999999
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --limit 999999999999999999999999
     [ "$status" -eq 1 ]
     [[ "$output" == *"Invalid value for --limit"* ]] || return 1
     [[ "$output" != *"value too great for base"* ]]
@@ -1228,7 +1228,7 @@ echo sourced
 @test "mo history adds rows logged after a run's end marker to that run" {
     # Uninstall starts Homebrew autoremove and the Dock refresh in the
     # background, so their rows can follow the end marker of their run.
-    cat > "$HOME/Library/Logs/mole/operations.log" <<'EOF'
+    cat > "$HOME/Library/Logs/vole/operations.log" <<'EOF'
 # ========== uninstall run=20260524100000-1-2-3 session started at 2026-05-24 10:00:00 ==========
 [2026-05-24 10:00:01] [uninstall run=20260524100000-1-2-3] TRASHED /tmp/Old App.app (4KB)
 # ========== uninstall run=20260524100000-1-2-3 session ended at 2026-05-24 10:00:02, 1 items, 4KB ==========
@@ -1238,7 +1238,7 @@ echo sourced
 [2026-05-24 10:00:05] [clean run=20260524100003-4-5-6] REMOVED /tmp/cache (1KB)
 EOF
 
-    run env HOME="$HOME" "$PROJECT_ROOT/mole" history --json
+    run env HOME="$HOME" "$PROJECT_ROOT/vole" history --json
     [ "$status" -eq 0 ] || return 1
 
     printf '%s\n' "$output" | python3 -c '
@@ -1259,7 +1259,7 @@ assert sessions[0]["actions"]["removed"] == 1, sessions[0]
 
 @test "mo history starts on system Bash with the Japanese EUC-JP locale" {
     /usr/bin/locale -a | /usr/bin/grep -Fx ja_JP.eucJP >/dev/null || skip "ja_JP.eucJP not installed"
-    run env LC_ALL=ja_JP.eucJP NO_COLOR=1 MOLE_TEST_NO_AUTH=1 /bin/bash "$PROJECT_ROOT/mole" history --json
+    run env LC_ALL=ja_JP.eucJP NO_COLOR=1 MOLE_TEST_NO_AUTH=1 /bin/bash "$PROJECT_ROOT/vole" history --json
     [ "$status" -eq 0 ] || { printf '%s\n' "$output"; return 1; }
     printf '%s\n' "$output" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["sessions"]==[] and d["deletions"]==[]'
 }

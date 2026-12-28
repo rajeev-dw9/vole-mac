@@ -8,7 +8,7 @@ set -euo pipefail
 # User state and installed tools must never run with inherited root privileges.
 # Individual maintenance operations request administrator access themselves.
 if [[ "$EUID" -eq 0 ]]; then
-    printf '%s\n' 'Run Mole without sudo; it requests administrator access when needed.' >&2
+    printf '%s\n' 'Run Vole without sudo; it requests administrator access when needed.' >&2
     exit 1
 fi
 
@@ -106,7 +106,7 @@ total_items=0
 files_cleaned=0
 total_size_cleaned=0
 
-readonly MOLE_UNINSTALL_META_CACHE_DIR="$HOME/.cache/mole"
+readonly MOLE_UNINSTALL_META_CACHE_DIR="$HOME/.cache/vole"
 readonly MOLE_UNINSTALL_META_CACHE_FILE="$MOLE_UNINSTALL_META_CACHE_DIR/uninstall_app_metadata_v6"
 readonly MOLE_UNINSTALL_META_CACHE_LOCK="${MOLE_UNINSTALL_META_CACHE_FILE}.lock"
 readonly MOLE_UNINSTALL_META_REFRESH_TTL=604800 # 7 days
@@ -2163,7 +2163,7 @@ uninstall_warn_ambiguous_name() {
         IFS='|' read -r _ ambiguous_path _ <<< "${apps_data[$ambiguous_idx]}"
         echo "  $(mole_terminal_safe_text "$ambiguous_path")"
     done
-    echo "Run mo uninstall without a name to choose one, or pass one of these paths."
+    echo "Run vole uninstall without a name to choose one, or pass one of these paths."
 }
 
 # A query that starts with /, ./, ../ or ~/ names one bundle by its path, so
@@ -2627,8 +2627,8 @@ uninstall_list_apps() {
             "$size_display"
     done
 
-    printf '\n%d application(s)  |  Remove with: mo uninstall <UNINSTALL NAME>\n' "$total"
-    printf 'For a name several apps share, run mo uninstall without a name and choose one.\n\n'
+    printf '\n%d application(s)  |  Remove with: vole uninstall <UNINSTALL NAME>\n' "$total"
+    printf 'For a name several apps share, run vole uninstall without a name and choose one.\n\n'
     [[ -z "$brew_inventory_dir" ]] || rm -rf -- "$brew_inventory_dir" # SAFE: private read-only Homebrew inventory directory created above
     return 0
 }
@@ -2785,13 +2785,13 @@ main() {
                 ;;
             "--whitelist")
                 echo "Unknown uninstall option: $arg" >&2
-                echo "Whitelist management is currently supported by: mo clean --whitelist / mo optimize --whitelist" >&2
-                echo "Use 'mo uninstall --help' for supported options." >&2
+                echo "Whitelist management is currently supported by: vole clean --whitelist / vole optimize --whitelist" >&2
+                echo "Use 'vole uninstall --help' for supported options." >&2
                 exit 1
                 ;;
             -*)
                 echo "Unknown uninstall option: $arg" >&2
-                echo "Use 'mo uninstall --help' for supported options." >&2
+                echo "Use 'vole uninstall --help' for supported options." >&2
                 exit 1
                 ;;
             *)

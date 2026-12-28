@@ -26,7 +26,7 @@ readonly PURGE_MAX_DEPTH_DEFAULT=6
 readonly DEFAULT_PURGE_SEARCH_PATHS=("${MOLE_PURGE_DEFAULT_SEARCH_PATHS[@]}")
 
 # Config file for custom purge paths.
-readonly PURGE_CONFIG_FILE="$HOME/.config/mole/purge_paths"
+readonly PURGE_CONFIG_FILE="$HOME/.config/vole/purge_paths"
 
 # Resolved search paths.
 PURGE_SEARCH_PATHS=()
@@ -166,7 +166,7 @@ write_purge_config() {
     prepare_purge_config_path
 
     local tmp_file
-    tmp_file=$(mktemp_file "mole-purge-paths") || return 1
+    tmp_file=$(mktemp_file "vole-purge-paths") || return 1
 
     # mktemp already created the file, so >| keeps an inherited noclobber
     # (exported SHELLOPTS or BASH_ENV) from refusing the first write.
@@ -205,8 +205,8 @@ warn_purge_config_write_failure() {
 # Save discovered paths to config.
 save_discovered_paths() {
     local -a paths=("$@")
-    write_purge_config "# Mole Purge Paths - Auto-discovered project directories
-# Edit this file to customize, or run: mo purge --paths
+    write_purge_config "# Vole Purge Paths - Auto-discovered project directories
+# Edit this file to customize, or run: vole purge --paths
 # Add one path per line (supports ~ for home directory)
 " "${paths[@]}"
 }
@@ -268,7 +268,7 @@ load_purge_config() {
             [[ -n "$path" ]] && discovered+=("$path")
         done <<< "$discovery_output"
         if [[ $PURGE_DISCOVERY_STATUS -ne 0 && -z "${_PURGE_DISCOVERY_SILENT:-}" ]]; then
-            echo -e "${YELLOW}${ICON_WARNING}${NC} Project discovery was incomplete; using completed roots without saving them. Run mo purge --paths to review search paths." >&2
+            echo -e "${YELLOW}${ICON_WARNING}${NC} Project discovery was incomplete; using completed roots without saving them. Run vole purge --paths to review search paths." >&2
         fi
 
         if [[ ${#discovered[@]} -gt 0 ]]; then
@@ -770,7 +770,7 @@ _purge_open_listing() {
     probe_timeout=$(_mole_timeout_with_deadline "$MOLE_TIMEOUT_HINT_SCAN_SEC" "$deadline") || return 2
     local error_file="" returned_second
     # Removed below on every path; the temp root prunes it if Mole dies first.
-    error_file=$(mktemp "$(mole_temp_path_template mole-purge-lsof)" 2> /dev/null) || return 2
+    error_file=$(mktemp "$(mole_temp_path_template vole-purge-lsof)" 2> /dev/null) || return 2
     # From /, so lsof and its wrappers never list themselves in the project.
     # stderr stays apart: merged into a pipe it can split a name line in two.
     listing=$(cd / && run_with_timeout "$probe_timeout" /usr/sbin/lsof -nP -a -u "$(id -u)" -Fn 2> "$error_file") || rc=$?
@@ -1684,7 +1684,7 @@ _purge_list_scan_units() {
     _purge_walk_expressions "$with_dataless"
 
     local list_output=""
-    list_output=$(mktemp_file "mole-purge-units") || list_output=""
+    list_output=$(mktemp_file "vole-purge-units") || list_output=""
     local list_rc=1
     if [[ -n "$list_output" ]]; then
         list_rc=0
@@ -1787,7 +1787,7 @@ scan_purge_targets() {
     local scan_stage_timeout=""
 
     # Update current scanning path
-    local stats_dir="${XDG_CACHE_HOME:-$HOME/.cache}/mole"
+    local stats_dir="${XDG_CACHE_HOME:-$HOME/.cache}/vole"
     echo "$walk_path" > "$stats_dir/purge_scanning" 2> /dev/null || true
 
     emit_valid_cachedir_tag_dirs() {
@@ -2088,7 +2088,7 @@ filter_protected_artifacts() {
         results="${verified_file}.probes"
         : > "$results" 2> /dev/null || true
     else
-        results=$(mktemp_file "mole-purge-probes") || return 1
+        results=$(mktemp_file "vole-purge-probes") || return 1
     fi
 
     local _PURGE_OPEN_SNAPSHOT=""
@@ -3009,7 +3009,7 @@ confirm_purge_cleanup() {
     if [[ $cloud_count -gt 0 ]]; then
         echo ""
         echo -e "${YELLOW}${ICON_WARNING}${NC} Cloud-synced artifacts may also be removed from other devices."
-        echo -e "${GRAY}Use 'mo purge --paths' to exclude cloud storage roots.${NC}"
+        echo -e "${GRAY}Use 'vole purge --paths' to exclude cloud storage roots.${NC}"
     fi
 
     echo -ne "${PURPLE}${ICON_ARROW}${NC} Remove ${item_count} ${item_text}, ${size_display}${unknown_hint}  ${GREEN}Enter${NC} confirm, ${GRAY}ESC${NC} cancel: "
@@ -3041,7 +3041,7 @@ confirm_purge_cleanup() {
 clean_project_artifacts() {
     if [[ ! -t 0 && "${MOLE_DRY_RUN:-0}" != "1" && "${MOLE_PURGE_YES:-0}" != "1" ]]; then
         PURGE_RUN_OUTCOME="cancelled"
-        echo "Purge requires confirmation. Run mo purge in a terminal, or use --dry-run to preview and --yes to confirm unattended cleanup." >&2
+        echo "Purge requires confirmation. Run vole purge in a terminal, or use --dry-run to preview and --yes to confirm unattended cleanup." >&2
         return 1
     fi
     PURGE_RUN_OUTCOME="completed"
@@ -3084,7 +3084,7 @@ clean_project_artifacts() {
                 "${temp}.verified" "${temp}.verified.probes" 2> /dev/null || true
         done
         # Clean up purge scanning file
-        local stats_dir="${XDG_CACHE_HOME:-$HOME/.cache}/mole"
+        local stats_dir="${XDG_CACHE_HOME:-$HOME/.cache}/vole"
         rm -f "$stats_dir/purge_scanning" 2> /dev/null || true
         echo ""
         exit 130
@@ -3301,7 +3301,7 @@ clean_project_artifacts() {
             wait "$interrupted_pid" 2> /dev/null || true
         done
         scan_pids=()
-        local interrupted_stats_dir="${XDG_CACHE_HOME:-$HOME/.cache}/mole"
+        local interrupted_stats_dir="${XDG_CACHE_HOME:-$HOME/.cache}/vole"
         rm -f "$interrupted_stats_dir/purge_scanning" 2> /dev/null || true
         local interrupted_temp
         for interrupted_temp in "${scan_temps[@]+"${scan_temps[@]}"}"; do
@@ -3317,7 +3317,7 @@ clean_project_artifacts() {
     fi
 
     # Stop the scanning monitor (removes purge_scanning file to signal completion)
-    local stats_dir="${XDG_CACHE_HOME:-$HOME/.cache}/mole"
+    local stats_dir="${XDG_CACHE_HOME:-$HOME/.cache}/vole"
     rm -f "$stats_dir/purge_scanning" 2> /dev/null || true
 
     # Give monitor process time to exit and clear its output
@@ -3328,7 +3328,7 @@ clean_project_artifacts() {
     # Collect all results and deduplicate once. This avoids an O(N²) shell loop
     # when overlapping search roots produce the same artifact many times.
     local dedupe_output
-    dedupe_output=$(mktemp_file "mole-purge-dedupe") || return 1
+    dedupe_output=$(mktemp_file "vole-purge-dedupe") || return 1
     # Candidates a completed discovery probe already found clean. The review
     # below walks only the rest: a repeat walk of every artifact tree was the
     # largest serial step of a purge, and deletion still rechecks each target.
@@ -3432,7 +3432,7 @@ clean_project_artifacts() {
         if [[ ${#failed_scan_roots[@]} -gt $failed_shown_limit ]]; then
             echo -e "  ${GRAY}and $((${#failed_scan_roots[@]} - failed_shown_limit)) more${NC}"
         fi
-        echo -e "${GRAY}Re-run with 'mo purge --debug' to inspect the scan failure.${NC}"
+        echo -e "${GRAY}Re-run with 'vole purge --debug' to inspect the scan failure.${NC}"
         if [[ $completed_scan_count -eq 0 ]]; then
             printf '\n'
             PURGE_RUN_OUTCOME="scan_failed"
@@ -4212,7 +4212,7 @@ clean_project_artifacts() {
 
     # Clean selected items
     echo ""
-    local stats_dir="${XDG_CACHE_HOME:-$HOME/.cache}/mole"
+    local stats_dir="${XDG_CACHE_HOME:-$HOME/.cache}/vole"
     local cleaned_count=0
     local dry_run_mode="${MOLE_DRY_RUN:-0}"
     for idx in "${selected_indices[@]}"; do
@@ -4269,11 +4269,11 @@ clean_project_artifacts() {
         fi
         if [[ $protection_rc -eq 0 ]]; then
             if [[ "$PURGE_PROTECTION_UNVERIFIED" == "true" ]]; then
-                echo -e "${YELLOW}${ICON_WARNING}${NC} Skipped $display_item_path (could not inspect contents; re-run mo purge to review it again)"
+                echo -e "${YELLOW}${ICON_WARNING}${NC} Skipped $display_item_path (could not inspect contents; re-run vole purge to review it again)"
             elif [[ "${PURGE_PROTECTION_REASON:-}" == "in_use" ]]; then
-                echo -e "${YELLOW}${ICON_WARNING}${NC} Skipped $display_item_path (in use; stop what has it open, then run mo purge again)"
+                echo -e "${YELLOW}${ICON_WARNING}${NC} Skipped $display_item_path (in use; stop what has it open, then run vole purge again)"
             elif [[ "${PURGE_PROTECTION_REASON:-}" == "launch_agent" ]]; then
-                echo -e "${YELLOW}${ICON_WARNING}${NC} Skipped $display_item_path (referenced by a LaunchAgent; unload or update the plist, then run mo purge again)"
+                echo -e "${YELLOW}${ICON_WARNING}${NC} Skipped $display_item_path (referenced by a LaunchAgent; unload or update the plist, then run vole purge again)"
             else
                 debug_log "Skipping purge target that became protected after review: $item_path"
             fi
@@ -4288,7 +4288,7 @@ clean_project_artifacts() {
         fi
         # A timeout is not an interrupt: keep this artifact, go on with the rest.
         if mole_rc_timeout "$activity_status"; then
-            echo -e "${YELLOW}${ICON_WARNING}${NC} Skipped $display_item_path (activity check timed out; re-run mo purge to review it again)"
+            echo -e "${YELLOW}${ICON_WARNING}${NC} Skipped $display_item_path (activity check timed out; re-run vole purge to review it again)"
             continue
         fi
         if [[ $activity_status -ne 0 ]]; then
@@ -4341,11 +4341,11 @@ clean_project_artifacts() {
                 if [[ ${MOLE_CLEAN_REMOVAL_TIMEOUTS:-0} -gt $removal_timeouts_before ]]; then
                     echo -e "${YELLOW}${ICON_WARNING}${NC} Could not finish removing $display_item_path (stopped after ${MOLE_TIMEOUT_DISK_VERIFY_SEC}s, may be partly removed; delete the rest by hand)"
                 elif [[ "${PURGE_PROTECTION_REASON:-}" == "in_use" ]]; then
-                    echo -e "${YELLOW}${ICON_WARNING}${NC} Skipped $display_item_path (in use; stop what has it open, then run mo purge again)"
+                    echo -e "${YELLOW}${ICON_WARNING}${NC} Skipped $display_item_path (in use; stop what has it open, then run vole purge again)"
                 elif [[ "${PURGE_PROTECTION_REASON:-}" == "launch_agent" ]]; then
-                    echo -e "${YELLOW}${ICON_WARNING}${NC} Skipped $display_item_path (referenced by a LaunchAgent; unload or update the plist, then run mo purge again)"
+                    echo -e "${YELLOW}${ICON_WARNING}${NC} Skipped $display_item_path (referenced by a LaunchAgent; unload or update the plist, then run vole purge again)"
                 else
-                    echo -e "${YELLOW}${ICON_WARNING}${NC} Skipped $display_item_path (final removal check failed; re-run mo purge to review it again)"
+                    echo -e "${YELLOW}${ICON_WARNING}${NC} Skipped $display_item_path (final removal check failed; re-run vole purge to review it again)"
                 fi
             fi
         fi

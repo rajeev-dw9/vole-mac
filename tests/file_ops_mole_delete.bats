@@ -11,7 +11,7 @@ setup_file() {
 }
 
 setup() {
-    SANDBOX="$(mktemp -d "${BATS_TEST_DIRNAME}/tmp-mole-delete.XXXXXX")"
+    SANDBOX="$(mktemp -d "${BATS_TEST_DIRNAME}/tmp-vole-delete.XXXXXX")"
     export SANDBOX
     export MOLE_DELETE_LOG="$SANDBOX/deletions.log"
     export MOLE_TEST_TRASH_DIR="$SANDBOX/Trash"
@@ -344,7 +344,7 @@ EOF
     # unprivileged rmdir cannot unlink it and would leak one directory per move.
     [[ "$(grep -c "^sudo -n /bin/rmdir $SANDBOX/stage-sudo-trash\$" "$trace" 2> /dev/null || true)" -eq 1 ]] || return 1
     # The shared staging root stays: removing it raced with concurrent runs.
-    [[ "$(grep -c 'rmdir /Library/MoleTrashStaging' "$trace" 2> /dev/null || true)" -eq 0 ]] || return 1
+    [[ "$(grep -c 'rmdir /Library/VoleTrashStaging' "$trace" 2> /dev/null || true)" -eq 0 ]] || return 1
     [[ ! -d "$SANDBOX/stage-sudo-trash" ]] || return 1
     # -x stops the recursive chown at a mount point nested inside the payload;
     # the same-device gate only covers the payload root.
@@ -591,7 +591,7 @@ EOF
     run grep -nF '/Library/Caches/.mole-trash' "$PROJECT_ROOT/lib/core/file_ops.sh"
     [ "$status" -ne 0 ]
 
-    run grep -nF 'stage_root="/Library/MoleTrashStaging"' "$PROJECT_ROOT/lib/core/file_ops.sh"
+    run grep -nF 'stage_root="/Library/VoleTrashStaging"' "$PROJECT_ROOT/lib/core/file_ops.sh"
     [ "$status" -eq 0 ]
 }
 
@@ -1014,7 +1014,7 @@ EOF
     [[ "$output" == *"cannot safely use elevated deletion"* ]] || return 1
     [[ "$output" == *"Move the app to Trash in Finder"* ]] || return 1
     [[ "$output" == *"protected containers and app data untouched"* ]] || return 1
-    [[ "$output" != *"mo clean"* ]] || return 1
+    [[ "$output" != *"vole clean"* ]] || return 1
 }
 
 @test "unrelated removal diagnostics do not probe Touch ID" {
@@ -1057,7 +1057,7 @@ EOF
     [[ "$output" == *"permission denied|Try running again or check file ownership"* ]] || return 1
     [[ "$output" == *"checks=2"* ]] || return 1
     [[ "$output" != *"detector noise"* ]] || return 1
-    [[ "$output" != *"mole touchid"* ]]
+    [[ "$output" != *"vole touchid"* ]]
 }
 
 @test "common library wires the production Touch ID detector into diagnosis" {
@@ -1067,7 +1067,7 @@ $(prelude)
 if check_touchid_support; then
     expected="authentication failed|Check your credentials or restart Terminal"
 else
-    expected="authentication failed|Try 'mole touchid' to enable fingerprint auth"
+    expected="authentication failed|Try 'vole touchid' to enable fingerprint auth"
 fi
 actual=\$(diagnose_removal_failure "\$MOLE_ERR_AUTH_FAILED" "Microsoft Word")
 [[ "\$actual" == "\$expected" ]] || exit 1
@@ -1089,8 +1089,8 @@ diagnose_removal_failure "1" "Microsoft Word"
 EOF
 
     [ "$status" -eq 0 ]
-    [[ "$output" == *"authentication failed|Try 'mole touchid' to enable fingerprint auth"* ]] || return 1
-    [[ "$output" == *"permission denied|Try 'mole touchid' or check with 'ls -l'"* ]]
+    [[ "$output" == *"authentication failed|Try 'vole touchid' to enable fingerprint auth"* ]] || return 1
+    [[ "$output" == *"permission denied|Try 'vole touchid' or check with 'ls -l'"* ]]
 }
 
 @test "removal diagnosis ignores a same-named executable when the detector is missing" {
@@ -1113,7 +1113,7 @@ diagnose_removal_failure "\$MOLE_ERR_AUTH_FAILED" "Microsoft Word"
 EOF
 
     [ "$status" -eq 0 ]
-    [[ "$output" == *"authentication failed|Try 'mole touchid' to enable fingerprint auth"* ]] || return 1
+    [[ "$output" == *"authentication failed|Try 'vole touchid' to enable fingerprint auth"* ]] || return 1
     [[ ! -e "$trace" ]]
 }
 
@@ -1173,14 +1173,14 @@ EOF
 
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     [[ -L "$victim" ]] || return 1
-    local oplog="$oplog_home/Library/Logs/mole/operations.log"
+    local oplog="$oplog_home/Library/Logs/vole/operations.log"
     grep -Fq "] [uninstall] SKIPPED $victim (protected)" "$oplog" || { cat "$oplog"; return 1; }
     grep -Fq "] [clean] SKIPPED $victim (protected)" "$oplog" || { cat "$oplog"; return 1; }
 }
 
 @test "a read-only log directory reports only the audit warning during preview" {
     local preview_home="$SANDBOX/preview-home"
-    local logs="$preview_home/Library/Logs/mole"
+    local logs="$preview_home/Library/Logs/vole"
     mkdir -p "$logs"
     chmod 0500 "$logs"
 
@@ -1195,15 +1195,15 @@ EOF
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     [ "${#lines[@]}" -eq 1 ] || { echo "$output"; return 1; }
     [[ "$output" == *"audit log unavailable"*"operations.log"* ]] || return 1
-    [ ! -e "$logs/mole.log" ]
+    [ ! -e "$logs/vole.log" ]
     [ ! -e "$logs/operations.log" ]
 }
 
 @test "an unwritable operations.log warns once instead of failing silently" {
     local oplog_home="$SANDBOX/readonly-oplog-home"
-    mkdir -p "$oplog_home/Library/Logs/mole"
-    : > "$oplog_home/Library/Logs/mole/operations.log"
-    chmod 0444 "$oplog_home/Library/Logs/mole/operations.log"
+    mkdir -p "$oplog_home/Library/Logs/vole"
+    : > "$oplog_home/Library/Logs/vole/operations.log"
+    chmod 0444 "$oplog_home/Library/Logs/vole/operations.log"
 
     run env HOME="$oplog_home" /bin/bash --noprofile --norc <<EOF
 $(prelude)
@@ -1213,12 +1213,12 @@ log_operation_session_start clean
 log_operation_session_end clean 2 2
 EOF
 
-    chmod 0644 "$oplog_home/Library/Logs/mole/operations.log"
+    chmod 0644 "$oplog_home/Library/Logs/vole/operations.log"
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     local warn_count
     warn_count=$(printf '%s\n' "$output" | grep -c "audit log unavailable" || true)
     [ "$warn_count" = "1" ] || { echo "$output"; return 1; }
-    [[ ! -s "$oplog_home/Library/Logs/mole/operations.log" ]] || return 1
+    [[ ! -s "$oplog_home/Library/Logs/vole/operations.log" ]] || return 1
 }
 
 @test "rotate_log_once rotates deletions.log over 5MB without eagerly creating it" {
@@ -1234,8 +1234,8 @@ set -euo pipefail
 source "$PROJECT_ROOT/lib/core/common.sh"
 EOF
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    [[ ! -e "$rot_home/Library/Logs/mole/deletions.log" ]] || return 1
-    [[ ! -e "$rot_home/Library/Logs/mole/operations.log" ]] || return 1
+    [[ ! -e "$rot_home/Library/Logs/vole/deletions.log" ]] || return 1
+    [[ ! -e "$rot_home/Library/Logs/vole/operations.log" ]] || return 1
 
     run env -u MOLE_LOG_ROTATED -u _MOLE_DELETE_LOG_ROTATED_PATH -u MOLE_DELETE_LOG \
         HOME="$rot_home" PROJECT_ROOT="$PROJECT_ROOT" \
@@ -1245,7 +1245,7 @@ source "$PROJECT_ROOT/lib/core/common.sh"
 log_operation clean REMOVED /tmp/first-op 1KB
 EOF
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    [ "$(/usr/bin/stat -f%Lp "$rot_home/Library/Logs/mole/operations.log")" = "600" ] || return 1
+    [ "$(/usr/bin/stat -f%Lp "$rot_home/Library/Logs/vole/operations.log")" = "600" ] || return 1
 
     # Oversized MOLE_DELETE_LOG (> 5MB) rotates to .old on load with 0600 perms
     # and does not eagerly recreate a 0-byte active file before the next write.
@@ -1298,7 +1298,7 @@ EOF
 
 @test "audit logs keep 0600 permissions without making read-only logs writable" {
     local perm_home="$SANDBOX/perm-home"
-    local log_dir="$perm_home/Library/Logs/mole"
+    local log_dir="$perm_home/Library/Logs/vole"
     mkdir -p "$log_dir"
 
     # Pre-existing 0644 logs and .old copies lose group/other bits on load.
@@ -1376,7 +1376,7 @@ EOF
 
 @test "audit log appends avoid subshell forks once log files exist" {
     local perf_home="$SANDBOX/hot-log-home"
-    local log_dir="$perf_home/Library/Logs/mole"
+    local log_dir="$perf_home/Library/Logs/vole"
     local del_log="$log_dir/deletions.log"
     local trace="$SANDBOX/hot-log-subshell.trace"
     mkdir -p "$log_dir"
@@ -1435,7 +1435,7 @@ EOF
 
 @test "audit log rotation skips directory or symlink .old targets and oversized read-only logs" {
     local guard_home="$SANDBOX/guard-home"
-    mkdir -p "$guard_home/Library/Logs/mole"
+    mkdir -p "$guard_home/Library/Logs/vole"
 
     # Directory at .old must not swallow the rotated log via mv into dir.
     local dir_old_log="$SANDBOX/dir-old/deletions.log"
@@ -1481,10 +1481,10 @@ EOF
 
     # Oversized 0444 logs must not rotate into a fresh writable 0600 file.
     local ro_home="$SANDBOX/oversized-ro-home"
-    local ro_oplog="$ro_home/Library/Logs/mole/operations.log"
-    local ro_dellog="$ro_home/Library/Logs/mole/deletions.log"
+    local ro_oplog="$ro_home/Library/Logs/vole/operations.log"
+    local ro_dellog="$ro_home/Library/Logs/vole/deletions.log"
     local ro_victim="$SANDBOX/oversized-ro-victim"
-    mkdir -p "$ro_home/Library/Logs/mole"
+    mkdir -p "$ro_home/Library/Logs/vole"
     : > "$ro_victim"
     if command -v mkfile > /dev/null 2>&1; then
         mkfile -n 5300k "$ro_oplog"
@@ -1528,7 +1528,7 @@ EOF
 
 @test "audit log writers refuse symlinked deletions.log and operations.log" {
     local sym_home="$SANDBOX/sym-log-home"
-    local log_dir="$sym_home/Library/Logs/mole"
+    local log_dir="$sym_home/Library/Logs/vole"
     mkdir -p "$log_dir"
 
     local op_target="$SANDBOX/op-decoy.txt"
@@ -1578,7 +1578,7 @@ EOF
 
 @test "audit log rotation replaces a read-only 0400 .old archive on a PTY without hanging" {
     local pty_home="$SANDBOX/pty-rot-home"
-    local log_dir="$pty_home/Library/Logs/mole"
+    local log_dir="$pty_home/Library/Logs/vole"
     mkdir -p "$log_dir"
     local del_log="$log_dir/deletions.log"
     printf 'older\n' > "${del_log}.old"
@@ -1626,7 +1626,7 @@ PY
 
 @test "concurrent audit log rotation preserves the rotated .old archive" {
     local conc_home="$SANDBOX/conc-rot-home"
-    local log_dir="$conc_home/Library/Logs/mole"
+    local log_dir="$conc_home/Library/Logs/vole"
     mkdir -p "$log_dir"
     local op_log="$log_dir/operations.log"
     local del_log="$log_dir/deletions.log"

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Code quality checks for Mole.
+# Code quality checks for Vole.
 # Auto-formats code, then runs lint and syntax checks.
 
 set -euo pipefail
@@ -82,9 +82,9 @@ readonly ICON_ERROR="☻"
 readonly ICON_WARNING="●"
 readonly ICON_LIST="•"
 
-echo -e "${BLUE}=== Mole Check, ${MODE} ===${NC}\n"
+echo -e "${BLUE}=== Vole Check, ${MODE} ===${NC}\n"
 
-SHELL_FILES=$(find . -type f \( -name "*.sh" -o -name "mole" \) \
+SHELL_FILES=$(find . -type f \( -name "*.sh" -o -name "vole" \) \
     -not -path "./.git/*" \
     -not -path "*/node_modules/*" \
     -not -path "*/tests/tmp-*/*" \
@@ -165,7 +165,7 @@ fi
 
 echo -e "${YELLOW}4. Running ShellCheck...${NC}"
 if command -v shellcheck > /dev/null 2>&1; then
-    if shellcheck mole install.sh bin/*.sh lib/*/*.sh scripts/*.sh; then
+    if shellcheck vole bin/*.sh lib/*/*.sh scripts/*.sh; then
         echo -e "${GREEN}${ICON_SUCCESS} ShellCheck passed${NC}\n"
     else
         echo -e "${RED}${ICON_ERROR} ShellCheck failed${NC}\n"
@@ -176,12 +176,8 @@ else
 fi
 
 echo -e "${YELLOW}5. Running syntax check...${NC}"
-if ! bash -n mole; then
-    echo -e "${RED}${ICON_ERROR} Syntax check failed, mole${NC}\n"
-    exit 1
-fi
-if ! bash -n install.sh; then
-    echo -e "${RED}${ICON_ERROR} Syntax check failed, install.sh${NC}\n"
+if ! bash -n vole; then
+    echo -e "${RED}${ICON_ERROR} Syntax check failed, vole${NC}\n"
     exit 1
 fi
 for script in bin/*.sh; do
@@ -207,7 +203,7 @@ echo -e "${GREEN}${ICON_SUCCESS} Syntax check passed${NC}\n"
 # /bin/bash 3.2 leaves $'\u200d' as the six characters \u200d, so a code point
 # written that way never matches anything (get_display_width carried a dead
 # ZWJ adjustment this way). Write the UTF-8 bytes instead: $'\xe2\x80\x8d'.
-unicode_escape_files=(mole install.sh bin/*.sh lib/*/*.sh scripts/*.sh)
+unicode_escape_files=(vole bin/*.sh lib/*/*.sh scripts/*.sh)
 while IFS= read -r test_file; do unicode_escape_files+=("$test_file"); done < <(find tests -type f \( -name '*.bats' -o -name '*.bash' -o -name '*.sh' \))
 unicode_escape_status=0
 unicode_escape_hits=$(grep -nE "\\\$'(\\\\[^uU]|[^'\\\\])*\\\\[uU][0-9A-Fa-f]" "${unicode_escape_files[@]}") || unicode_escape_status=$?
@@ -228,7 +224,7 @@ fi
 #
 # python3 is a hard requirement here, not an optional tool like shfmt: six Bats
 # files already fail without it, so a developer who can run the suite can run
-# this. Mole itself never shells out to python3, so this stays a dev-only need.
+# this. Vole itself never shells out to python3, so this stays a dev-only need.
 if ! command -v python3 > /dev/null 2>&1; then
     echo -e "${RED}${ICON_ERROR} python3 not installed; it is required by the test suite and this check${NC}\n"
     exit 1
@@ -276,8 +272,8 @@ fi
 printf '%s\n' "$source_bans_output"
 echo -e "${GREEN}${ICON_SUCCESS} Source ban check passed${NC}\n"
 
-# AGENTS.md and .claude/rules stay under the size Claude Code injects, every
-# rule's paths match a tracked file, and every Codex skill link resolves.
+# AGENTS.md and .claude/rules stay under the size Claude Code injects and every
+# rule's paths match a tracked file (or a path this fork is recorded as removing).
 if ! guidance_output=$(python3 "$SCRIPT_DIR/check_guidance_budget.py" 2>&1); then
     printf '%s\n' "$guidance_output"
     echo -e "${RED}${ICON_ERROR} Agent guidance budget or routing check failed${NC}\n"
@@ -286,20 +282,7 @@ fi
 printf '%s\n' "$guidance_output"
 echo -e "${GREEN}${ICON_SUCCESS} Agent guidance check passed${NC}\n"
 
-# The published agent skill names commands and flags for both CLIs; a stale one
-# sends other people's agents into rejected commands. CI fetches the windows
-# branch and sets MOLE_SKILL_AUDIT_REQUIRE_WINDOWS so that side cannot be skipped.
-skill_audit_args=()
-[[ "${MOLE_SKILL_AUDIT_REQUIRE_WINDOWS:-0}" == "1" ]] && skill_audit_args+=(--require-windows)
-if ! skill_audit_output=$(python3 "$SCRIPT_DIR/audit_skill_commands.py" "${skill_audit_args[@]+"${skill_audit_args[@]}"}" 2>&1); then
-    printf '%s\n' "$skill_audit_output"
-    echo -e "${RED}${ICON_ERROR} The published agent skill failed its audit, see the lines above${NC}\n"
-    exit 1
-fi
-printf '%s\n' "$skill_audit_output"
-echo -e "${GREEN}${ICON_SUCCESS} Agent skill command check passed${NC}\n"
-
-diagnostic_public_files=(README.md CONTRIBUTING.md docs/*.md .github/ISSUE_TEMPLATE/*)
+diagnostic_public_files=(README.md CONTRIBUTING.md NOTICE docs/*.md)
 if ! diagnostic_placement_output=$(check_diagnostic_placement "${diagnostic_public_files[@]}"); then
     [[ -n "$diagnostic_placement_output" ]] && printf '%s\n' "$diagnostic_placement_output"
     echo -e "${RED}${ICON_ERROR} The diagnostic script must stay off public pages and issue templates${NC}\n"

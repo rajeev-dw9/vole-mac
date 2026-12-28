@@ -34,16 +34,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 TIERS = [
     (
         "release",
-        "the release-flow pre-flight (.claude/skills/release-flow): make release-amd64 release-arm64, "
-        "scripts/check_release_minos.sh, the Nix workflow and scripts/e2e_macos.py on a real Mac before tagging",
+        "make release-amd64 release-arm64, scripts/check_release_minos.sh on the built helpers, "
+        "and scripts/e2e_macos.py on a real Mac before a build is shared",
         [
-            ".github/workflows/release.yml",
             "Makefile",
             "scripts/check_release_minos.sh",
-            "package.nix",
-            "flake.nix",
-            "overlay.nix",
-            "scripts/test_nix_package.py",
         ],
     ),
     (
@@ -60,13 +55,11 @@ TIERS = [
     ),
     (
         "install-update",
-        "MOLE_TEST_NO_AUTH=1 bats tests/update.bats tests/cli.bats tests/install_checksum.bats; "
-        "fail-closed verification kept (.claude/rules/install-update.md); scripts/e2e_macos.py before release",
+        "MOLE_TEST_NO_AUTH=1 bats tests/cli.bats tests/uninstall_extended.bats tests/completion.bats; "
+        "vole remove still takes only Vole's three folders and its own link; no self-update or download returns",
         [
-            "mole",
-            "mo",
-            "install.sh",
-            "lib/manage/update.sh",
+            "vole",
+            "lib/manage/launch.sh",
             "lib/manage/remove.sh",
         ],
     ),

@@ -2,7 +2,7 @@
 # User state and installed tools must never run with inherited root privileges.
 # Individual maintenance operations request administrator access themselves.
 if [[ "$EUID" -eq 0 ]]; then
-    printf '%s\n' 'Run Mole without sudo; it requests administrator access when needed.' >&2
+    printf '%s\n' 'Run Vole without sudo; it requests administrator access when needed.' >&2
     exit 1
 fi
 
@@ -33,7 +33,7 @@ emit_fish_completions() {
     for entry in "${MOLE_COMMANDS[@]}"; do
         local name="${entry%%:*}"
         local desc="${entry#*:}"
-        printf 'complete -f -c %s -n "__fish_mole_no_subcommand" -a %s -d "%s"\n' "$cmd" "$name" "$desc"
+        printf 'complete -f -c %s -n "__fish_vole_no_subcommand" -a %s -d "%s"\n' "$cmd" "$name" "$desc"
     done
 
     printf '\n'
@@ -66,7 +66,7 @@ emit_fish_completions() {
 # leaves the config untouched and says what to fix.
 _completion_rc_target() {
     mole_resolve_link_chain "$1" && return 0
-    log_error "Could not follow the shell config link $1, so it was left unchanged. Fix or remove that link, then rerun mo completion"
+    log_error "Could not follow the shell config link $1, so it was left unchanged. Fix or remove that link, then rerun vole completion"
     return 1
 }
 
@@ -77,7 +77,7 @@ _completion_strip_mole_lines() {
     local target="$1" original_mode="" temp_file="" grep_rc=0
     original_mode="$("$STAT_BSD" -f '%Mp%Lp' "$target" 2> /dev/null || true)"
     # Beside the target, so the final mv is a rename within one file system.
-    temp_file="$(mktemp "${target%/*}/.mole-completion.XXXXXX")" || {
+    temp_file="$(mktemp "${target%/*}/.vole-completion.XXXXXX")" || {
         log_error "Could not create a temporary file, so $target was left unchanged"
         return 1
     }
@@ -129,7 +129,7 @@ if [[ $# -gt 0 ]]; then
                     0:1:bash | 0:1:zsh | 0:1:fish) normalized_args+=("$1") ;;
                     1:0:) ;;
                     *)
-                        printf '%s\n' 'Usage: mo completion [--dry-run] [bash|zsh|fish]' >&2
+                        printf '%s\n' 'Usage: vole completion [--dry-run] [bash|zsh|fish]' >&2
                         exit 1
                         ;;
                 esac
@@ -164,33 +164,29 @@ if [[ $# -eq 0 ]]; then
     fi
 
     completion_name=""
-    if command -v mole > /dev/null 2>&1; then
-        completion_name="mole"
-    elif command -v mo > /dev/null 2>&1; then
-        completion_name="mo"
+    if command -v vole > /dev/null 2>&1; then
+        completion_name="vole"
     fi
 
     # Fish uses a separate install path: write to ~/.config/fish/completions/ so
-    # both `mole` and `mo` load completions independently on terminal startup.
+    # `vole` loads its completions on terminal startup.
     if [[ "$current_shell" == "fish" ]]; then
         fish_dir="${HOME}/.config/fish/completions"
-        mole_file="${fish_dir}/mole.fish"
-        mo_file="${fish_dir}/mo.fish"
+        mole_file="${fish_dir}/vole.fish"
         config_fish="${HOME}/.config/fish/config.fish"
 
         if [[ -z "$completion_name" ]]; then
-            # Clean up any stale config.fish entries even when mole is not in PATH
+            # Clean up any stale config.fish entries even when vole is not in PATH
             if [[ "${MOLE_DRY_RUN:-0}" != "1" ]]; then
                 remove_stale_completion_entries "$config_fish" "Removed stale completion entries from config.fish" || true
             fi
-            log_error "mole not found in PATH, install Mole before enabling completion"
+            log_error "vole not found in PATH, link the vole command into your PATH before enabling completion"
             exit 1
         fi
 
         if [[ "${MOLE_DRY_RUN:-0}" == "1" ]]; then
             echo -e "${GRAY}${ICON_REVIEW} [DRY RUN] Would write Fish completions to:${NC}"
             echo "  $mole_file"
-            echo "  $mo_file"
             echo ""
             echo -e "${GREEN}${ICON_SUCCESS}${NC} Dry run complete, no changes made"
             exit 0
@@ -206,7 +202,6 @@ if [[ $# -eq 0 ]]; then
             echo ""
             echo -e "${GRAY}Will write Fish completions to:${NC}"
             echo "  $mole_file"
-            echo "  $mo_file"
             echo ""
             echo -ne "${PURPLE}${ICON_ARROW}${NC} Enable completion for ${GREEN}fish${NC}? ${GRAY}Enter confirm / Q cancel${NC}: "
             if ! IFS= read -r -s -n1 key; then
@@ -232,9 +227,6 @@ if [[ $# -eq 0 ]]; then
 
         mkdir -p "$fish_dir"
         "$completion_name" completion fish >| "$mole_file"
-        # mo.fish sources mole.fish so Fish loads mo completions on `mo<Tab>`
-        printf '# Mole completions for mo (alias) -- auto-generated, do not edit\n' >| "$mo_file"
-        printf 'source %s\n' "$mole_file" >> "$mo_file"
 
         if [[ -f "$mole_file" ]]; then
             echo -e "${GREEN}${ICON_SUCCESS}${NC} Fish completions written to $fish_dir"
@@ -257,7 +249,7 @@ if [[ $# -eq 0 ]]; then
             ;;
         *)
             log_error "Unsupported shell: $current_shell"
-            echo "  mole completion <bash|zsh|fish>"
+            echo "  vole completion <bash|zsh|fish>"
             exit 1
             ;;
     esac
@@ -274,7 +266,7 @@ if [[ $# -eq 0 ]]; then
                 echo ""
             fi
         fi
-        log_error "mole not found in PATH, install Mole before enabling completion"
+        log_error "vole not found in PATH, link the vole command into your PATH before enabling completion"
         exit 1
     fi
 
@@ -290,7 +282,7 @@ if [[ $# -eq 0 ]]; then
         _completion_strip_mole_lines "$target" || exit 1
         {
             echo ""
-            echo "# Mole shell completion"
+            echo "# Vole shell completion"
             echo "$completion_line"
         } >> "$config_file"
         echo ""
@@ -336,7 +328,7 @@ if [[ $# -eq 0 ]]; then
         touch "$config_file"
     fi
 
-    # Remove previous Mole completion lines to avoid duplicates
+    # Remove previous Vole completion lines to avoid duplicates
     if [[ -f "$config_file" ]]; then
         target="$(_completion_rc_target "$config_file")" || exit 1
         _completion_strip_mole_lines "$target" || exit 1
@@ -345,7 +337,7 @@ if [[ $# -eq 0 ]]; then
     # Add completion line
     {
         echo ""
-        echo "# Mole shell completion"
+        echo "# Vole shell completion"
         echo "$completion_line"
     } >> "$config_file"
 
@@ -360,7 +352,7 @@ fi
 case "$1" in
     bash)
         cat << EOF
-_mole_completions()
+_vole_completions()
 {
     local cur_word prev_word subcommand i path
     cur_word="\${COMP_WORDS[\$COMP_CWORD]}"
@@ -422,12 +414,12 @@ _mole_completions()
     fi
 }
 
-complete -F _mole_completions mole mo
+complete -F _vole_completions vole
 EOF
         ;;
     zsh)
-        printf '#compdef mole mo\n\n'
-        printf '_mole() {\n'
+        printf '#compdef vole\n\n'
+        printf '_vole() {\n'
         printf '    local -a subcommands\n'
         printf '    subcommands=(\n'
         emit_zsh_subcommands
@@ -476,14 +468,12 @@ EOF
         printf '            ;;\n'
         printf '    esac\n'
         printf '}\n\n'
-        printf 'compdef _mole mole mo\n'
+        printf 'compdef _vole vole\n'
         ;;
     fish)
-        printf '# Completions for mole\n'
-        emit_fish_completions mole
-        printf '\n# Completions for mo (alias)\n'
-        emit_fish_completions mo
-        printf '\nfunction __fish_mole_no_subcommand\n'
+        printf '# Completions for vole\n'
+        emit_fish_completions vole
+        printf '\nfunction __fish_vole_no_subcommand\n'
         printf '    for i in (commandline -opc)\n'
         # shellcheck disable=SC2016
         printf '        if contains -- $i %s\n' "$command_words"
@@ -495,31 +485,31 @@ EOF
         ;;
     *)
         cat << 'EOF'
-Usage: mole completion [bash|zsh|fish]
+Usage: vole completion [bash|zsh|fish]
 
-Setup shell tab completion for mole and mo commands.
+Setup shell tab completion for the vole command.
 
 Auto-install:
-  mole completion              # Auto-detect shell and install
-  mole completion --dry-run    # Preview config changes without writing files
+  vole completion              # Auto-detect shell and install
+  vole completion --dry-run    # Preview config changes without writing files
 
 Manual install:
-  mole completion bash         # Generate bash completion script
-  mole completion zsh          # Generate zsh completion script
-  mole completion fish         # Generate fish completion script
+  vole completion bash         # Generate bash completion script
+  vole completion zsh          # Generate zsh completion script
+  vole completion fish         # Generate fish completion script
 
 Examples:
   # Auto-install (recommended)
-  mole completion
+  vole completion
 
   # Manual install - Bash
-  eval "$(mole completion bash)"
+  eval "$(vole completion bash)"
 
   # Manual install - Zsh
-  eval "$(mole completion zsh)"
+  eval "$(vole completion zsh)"
 
   # Manual install - Fish
-  mole completion fish | source
+  vole completion fish | source
 EOF
         [[ "$1" == "--help" || "$1" == "-h" ]] && exit 0
         exit 1

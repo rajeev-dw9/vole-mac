@@ -60,11 +60,11 @@ HISTORY_ACTIVE_START_SEQ=0
 HISTORY_START_SEQ_COUNTER=0
 
 history_operations_log_file() {
-    printf '%s\n' "${OPERATIONS_LOG_FILE:-$HOME/Library/Logs/mole/operations.log}"
+    printf '%s\n' "${OPERATIONS_LOG_FILE:-$HOME/Library/Logs/vole/operations.log}"
 }
 
 history_deletions_log_file() {
-    printf '%s\n' "${MOLE_DELETE_LOG:-$HOME/Library/Logs/mole/deletions.log}"
+    printf '%s\n' "${MOLE_DELETE_LOG:-$HOME/Library/Logs/vole/deletions.log}"
 }
 
 history_normalize_limit() {
@@ -907,7 +907,7 @@ history_render_text() {
 
     # Logs from V1.58.0 and earlier can still hold raw control bytes. Every
     # field read from them is printed escaped; --json keeps the stored value.
-    printf '\n%sMole History%s\n\n' "$BLUE" "$NC"
+    printf '\n%sVole History%s\n\n' "$BLUE" "$NC"
 
     if [[ "$session_count" -eq 0 ]]; then
         printf 'Recent sessions\n'

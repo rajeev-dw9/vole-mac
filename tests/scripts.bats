@@ -33,7 +33,7 @@ setup() {
     [ -f "$PROJECT_ROOT/scripts/check.sh" ]
     [ -x "$PROJECT_ROOT/scripts/check.sh" ]
 
-    run /bin/bash -c "grep -q 'Mole Check' '$PROJECT_ROOT/scripts/check.sh'"
+    run /bin/bash -c "grep -q 'Vole Check' '$PROJECT_ROOT/scripts/check.sh'"
 	[ "$status" -eq 0 ]
 }
 
@@ -62,7 +62,7 @@ set -euo pipefail
 eval "$(awk '/^check_diagnostic_placement\(\) \{/{f=1} f{print} f&&/^}/{exit}' "$PROJECT_ROOT/scripts/check.sh")"
 
 clean="$HOME/public-clean.md"
-printf 'Run `mo status --json` and paste the output.\n' > "$clean"
+printf 'Run `vole status --json` and paste the output.\n' > "$clean"
 check_diagnostic_placement "$clean" || { echo "UNEXPECTED_CLEAN_FAIL"; exit 1; }
 
 leaked="$HOME/public-leaked.yml"
@@ -83,13 +83,13 @@ EOF
     [ -f "$PROJECT_ROOT/scripts/test.sh" ]
     [ -x "$PROJECT_ROOT/scripts/test.sh" ]
 
-    run /bin/bash -c "grep -q 'Mole Test Runner' '$PROJECT_ROOT/scripts/test.sh'"
+    run /bin/bash -c "grep -q 'Vole Test Runner' '$PROJECT_ROOT/scripts/test.sh'"
     [ "$status" -eq 0 ]
 }
 
 @test "test.sh refuses a checkout under /private/tmp and says where to run it" {
     local root
-    root=$(mktemp -d /private/tmp/mole-test-gate.XXXXXX)
+    root=$(mktemp -d /private/tmp/vole-test-gate.XXXXXX)
     mkdir -p "$root/scripts"
     cp "$PROJECT_ROOT/scripts/test.sh" "$root/scripts/test.sh"
     run /bin/bash "$root/scripts/test.sh"
@@ -278,7 +278,11 @@ BATS
 @test "release builds disable cgo and check minimum macOS version" {
     run /bin/bash -c "grep -q '^RELEASE_GO_ENV := CGO_ENABLED=0$' '$PROJECT_ROOT/Makefile'"
     [ "$status" -eq 0 ]
-    run /bin/bash -c "grep -q 'scripts/check_release_minos.sh' '$PROJECT_ROOT/.github/workflows/release.yml'"
+    # Vole has no release workflow; the Validation workflow builds both
+    # architectures the way a package would and runs the same gate on them.
+    run /bin/bash -c "grep -q 'scripts/check_release_minos.sh' '$PROJECT_ROOT/.github/workflows/test.yml'"
+    [ "$status" -eq 0 ]
+    run /bin/bash -c "grep -q 'make release-amd64 release-arm64' '$PROJECT_ROOT/.github/workflows/test.yml'"
     [ "$status" -eq 0 ]
     [ -x "$PROJECT_ROOT/scripts/check_release_minos.sh" ]
     run grep -F 'MAX_RELEASE_MINOS:-12.0' "$PROJECT_ROOT/scripts/check_release_minos.sh"
@@ -325,165 +329,6 @@ EOF
         "$PROJECT_ROOT/scripts/check_release_minos.sh" "$fake_binary"
     [ "$status" -eq 1 ] || { echo "$output"; return 1; }
     [[ "$output" == *"minos 12.1 exceeds allowed 12.0"* ]] || return 1
-}
-
-@test "release workflow rejects a tag that differs from the source version" {
-    local workflow="$PROJECT_ROOT/.github/workflows/release.yml"
-
-    run grep -F 'name: Verify release tag matches source version' "$workflow"
-    [ "$status" -eq 0 ]
-    run grep -F "SOURCE_VERSION=\$(sed -n" "$workflow"
-    [ "$status" -eq 0 ]
-    run grep -F "EXPECTED_TAG=\"V\${SOURCE_VERSION}\"" "$workflow"
-    [ "$status" -eq 0 ]
-    run grep -F "\"\$RELEASE_TAG\" != \"\$EXPECTED_TAG\"" "$workflow"
-    [ "$status" -eq 0 ]
-}
-
-@test "release workflow keeps the Homebrew Core PR open (#1209)" {
-    local workflow="$PROJECT_ROOT/.github/workflows/release.yml"
-
-    run grep -F "Have you followed the [guidelines for contributing]" "$workflow"
-    [ "$status" -eq 0 ]
-    run grep -F "pulls?state=all&head=tw93:" "$workflow"
-    [ "$status" -eq 0 ]
-    run grep -F 'PR_STATE" != "open"' "$workflow"
-    [ "$status" -eq 0 ]
-    run grep -F 'core_status=published' "$workflow"
-    [ "$status" -eq 0 ]
-    run grep -F 'core_status=pr-open' "$workflow"
-    [ "$status" -eq 0 ]
-    run grep -F 'url_matches != 1 || sha_matches != 1' "$workflow"
-    [ "$status" -eq 0 ]
-    run grep -F 'already exists; refusing to overwrite it.' "$workflow"
-    [ "$status" -eq 0 ]
-    run grep -F "git push \"--force-with-lease=refs/heads/\${BRANCH}:\" origin \"\$BRANCH\"" "$workflow"
-    [ "$status" -eq 0 ]
-
-    run awk '
-        /name: Update Homebrew formula \(Official Core\)/ { in_step = 1 }
-        in_step && /continue-on-error:/ { found = 1 }
-        in_step && /name: Verify formula updates/ { exit found ? 1 : 0 }
-        END { if (!in_step) exit 1 }
-    ' "$workflow"
-    [ "$status" -eq 0 ]
-}
-
-@test "setup-quick-launchers.sh has detect_mo function" {
-    run /bin/bash -c "grep -q 'detect_mo()' '$PROJECT_ROOT/scripts/setup-quick-launchers.sh'"
-    [ "$status" -eq 0 ]
-}
-
-@test "setup-quick-launchers.sh has Raycast script generation" {
-    run /bin/bash -c "grep -q 'create_raycast_commands' '$PROJECT_ROOT/scripts/setup-quick-launchers.sh'"
-    [ "$status" -eq 0 ]
-    run /bin/bash -c "grep -q 'write_raycast_script' '$PROJECT_ROOT/scripts/setup-quick-launchers.sh'"
-    [ "$status" -eq 0 ]
-}
-
-generate_raycast_scripts() {
-    local fake_bin="$HOME/fake-bin"
-    mkdir -p "$fake_bin"
-    cat > "$fake_bin/mo" <<'EOF'
-#!/bin/bash
-exit 0
-EOF
-    chmod +x "$fake_bin/mo"
-
-    run env HOME="$HOME" TERM="dumb" PATH="$fake_bin:/usr/bin:/bin:/usr/sbin:/sbin" \
-        "$PROJECT_ROOT/scripts/setup-quick-launchers.sh"
-}
-
-@test "setup-quick-launchers.sh generates Raycast scripts with discoverable metadata" {
-    generate_raycast_scripts
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"Raycast: Mole Clean | Alfred keyword: clean"* ]] || return 1
-    [[ "$output" == *"Raycast: Mole Status | Alfred keyword: status"* ]] || return 1
-
-    local raycast_dir="$HOME/Library/Application Support/Raycast/script-commands"
-    [ -d "$raycast_dir" ]
-
-    local clean_script="$raycast_dir/mole-clean.sh"
-    local uninstall_script="$raycast_dir/mole-uninstall.sh"
-    local optimize_script="$raycast_dir/mole-optimize.sh"
-    local analyze_script="$raycast_dir/mole-analyze.sh"
-    local status_script="$raycast_dir/mole-status.sh"
-
-    [ -x "$clean_script" ]
-    [ -x "$uninstall_script" ]
-    [ -x "$optimize_script" ]
-    [ -x "$analyze_script" ]
-    [ -x "$status_script" ]
-
-    run grep -q '^# @raycast.title Mole Clean$' "$clean_script"
-    [ "$status" -eq 0 ]
-    run grep -q '^# @raycast.title Mole Uninstall$' "$uninstall_script"
-    [ "$status" -eq 0 ]
-    run grep -q '^# @raycast.title Mole Optimize$' "$optimize_script"
-    [ "$status" -eq 0 ]
-    run grep -q '^# @raycast.title Mole Analyze$' "$analyze_script"
-    [ "$status" -eq 0 ]
-    run grep -q '^# @raycast.title Mole Status$' "$status_script"
-    [ "$status" -eq 0 ]
-
-    run grep -q '^# @raycast.description Deep system cleanup with Mole$' "$clean_script"
-    [ "$status" -eq 0 ]
-    run grep -q '^# @raycast.description Uninstall applications with Mole$' "$uninstall_script"
-    [ "$status" -eq 0 ]
-    run grep -q '^# @raycast.description System health checks and optimization$' "$optimize_script"
-    [ "$status" -eq 0 ]
-    run grep -q '^# @raycast.description Disk space analysis with Mole$' "$analyze_script"
-    [ "$status" -eq 0 ]
-    run grep -q '^# @raycast.description Live system status dashboard$' "$status_script"
-    [ "$status" -eq 0 ]
-}
-
-@test "Raycast runs the command before activating Terminal on cold start (#2543)" {
-    generate_raycast_scripts
-    [ "$status" -eq 0 ]
-    local fake_bin="$HOME/fake-bin"
-    cat > "$fake_bin/osascript" <<'EOF'
-#!/bin/bash
-cat >> "$HOME/terminal.applescript"
-EOF
-    chmod +x "$fake_bin/osascript"
-
-    run env TERM=dumb MO_LAUNCHER_APP=Terminal PATH="$fake_bin:/usr/bin:/bin" \
-        "$HOME/Library/Application Support/Raycast/script-commands/mole-status.sh"
-    [ "$status" -eq 0 ]
-    run cat "$HOME/terminal.applescript"
-    [ "$status" -eq 0 ]
-    [ "$output" = "set targetCommand to \"$fake_bin/mo status\"
-tell application \"Terminal\"
-    do script targetCommand
-    activate
-end tell" ]
-}
-
-@test "install.sh supports dev branch installs" {
-    run env PROJECT_ROOT="$PROJECT_ROOT" /bin/bash --noprofile --norc <<'EOF'
-set -euo pipefail
-mole_source_installer
-[[ "$(source_archive_url dev "")" == "https://github.com/tw93/mole/archive/refs/heads/dev.tar.gz" ]]
-EOF
-    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    run /bin/bash -c "grep -q 'MOLE_VERSION=\"dev\"' '$PROJECT_ROOT/install.sh'"
-    [ "$status" -eq 0 ]
-}
-
-@test "release gate inherits path-filtered workflows only through skippable commits" {
-    command -v python3 > /dev/null 2>&1 || skip "python3 not available"
-    run grep -F 'run: python3 scripts/release_workflow_gate.py' "$PROJECT_ROOT/.github/workflows/release.yml"
-    [ "$status" -eq 0 ]
-    run env PYTHONDONTWRITEBYTECODE=1 python3 "$PROJECT_ROOT/tests/release_gate_test.py"
-    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-}
-
-@test "release ledger check fails stale SYNC rows and only reports uncited fixes" {
-    command -v python3 > /dev/null 2>&1 || skip "python3 not available"
-    command -v git > /dev/null 2>&1 || skip "git not available"
-    run env PYTHONDONTWRITEBYTECODE=1 python3 "$PROJECT_ROOT/tests/release_ledger_check_test.py"
-    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
 }
 
 @test "Validation serial shard lists exactly the files test.sh runs sequentially" {
@@ -605,7 +450,7 @@ SCRIPT
             /bin/bash "$PROJECT_ROOT/scripts/test.sh" tests/core_common.bats
         [ "$status" -eq "$rc" ] || { echo "rc=$rc: $output"; cat "$calls"; return 1; }
         [[ "$output" == *"Skipped, MOLE_TEST_BATS_ONLY=1"* ]] || { echo "$output"; return 1; }
-        [[ "$output" == *"Steps 3-6 skipped"* ]] || { echo "$output"; return 1; }
+        [[ "$output" == *"Steps 3-5 skipped"* ]] || { echo "$output"; return 1; }
         [[ "$output" != *"Testing installation"* ]] || { echo "$output"; return 1; }
         grep -q '^bats .*tests/core_common.bats' "$calls" || { cat "$calls"; return 1; }
         if grep -q '^shellcheck \|^go ' "$calls"; then
@@ -613,21 +458,6 @@ SCRIPT
             return 1
         fi
     done
-}
-
-@test "release workflow keeps Homebrew distribution on official core only" {
-    run grep -q 'update-homebrew-core:' "$PROJECT_ROOT/.github/workflows/release.yml"
-    [ "$status" -eq 0 ]
-
-    run grep -Eq 'update-personal-tap:|tw93/homebrew-tap|PAT_TOKEN' "$PROJECT_ROOT/.github/workflows/release.yml"
-    [ "$status" -ne 0 ]
-
-    [ ! -e "$PROJECT_ROOT/scripts/update_homebrew_tap_formula.sh" ]
-
-    run grep -Eq 'Homebrew tap|personal tap' "$PROJECT_ROOT/.claude/skills/release-notes/SKILL.md"
-    [ "$status" -ne 0 ]
-    run grep -q 'Homebrew Core PR is workflow-driven' "$PROJECT_ROOT/.claude/skills/release-notes/SKILL.md"
-    [ "$status" -eq 0 ]
 }
 
 @test "no shell function shares another's body under a different name" {
@@ -705,160 +535,6 @@ SCRIPT
     [[ "$output" == "$HOME/z_large.bats"$'\n'"$HOME/m_medium.bats"$'\n'"$HOME/a_small.bats" ]] || { echo "$output"; return 1; }
 }
 
-@test "skill command audit rejects commands and flags the CLI does not have" {
-    local audit="$PROJECT_ROOT/scripts/audit_skill_commands.py"
-    local skill="$BATS_TEST_TMPDIR/skill"
-    mkdir -p "$skill/references"
-    cat > "$skill/SKILL.md" <<'EOF'
----
-name: mole
-description: "Short."
-when_to_use: "short"
----
-Run `mo clean --dry-run`, then `mo status --json`.
-EOF
-    cat > "$skill/references/macos.md" <<'EOF'
-```bash
-brew install mole
-mo history --json --limit 5   # recent runs
-mo analyze --json ~/Library
-```
-EOF
-    printf 'Windows notes without commands.\n' > "$skill/references/windows.md"
-
-    run python3 "$audit" --skill-dir "$skill" --windows-ref refs/heads/mole-audit-missing-ref
-    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    [[ "$output" == *"Windows side skipped"* ]] || return 1
-    [[ "$output" == *"skill-commands-audit-ok (4 command checks)"* ]] || { echo "$output"; return 1; }
-
-    run python3 "$audit" --skill-dir "$skill" --windows-ref refs/heads/mole-audit-missing-ref --require-windows
-    [ "$status" -eq 1 ] || { echo "$output"; return 1; }
-
-    cat >> "$skill/references/macos.md" <<'EOF'
-Then `mo clean --yes` or `mo frobnicate`.
-EOF
-    run python3 "$audit" --skill-dir "$skill" --windows-ref refs/heads/mole-audit-missing-ref
-    [ "$status" -eq 1 ] || { echo "$output"; return 1; }
-    [[ "$output" == *"macos.md:6: \`mo clean --yes\` is not in the macOS source"* ]] || { echo "$output"; return 1; }
-    [[ "$output" == *"macos.md:6: \`mo frobnicate\` is not a macOS command"* ]] || { echo "$output"; return 1; }
-}
-
-@test "skill command audit rejects a Codex plugin copy that drifted from the skill" {
-    local audit="$PROJECT_ROOT/scripts/audit_skill_commands.py"
-    local skill="$BATS_TEST_TMPDIR/skill"
-    local copy="$BATS_TEST_TMPDIR/copy"
-    mkdir -p "$skill/references"
-    cat > "$skill/SKILL.md" <<'EOF'
----
-name: mole
-description: "Short."
-when_to_use: "short"
----
-Run `mo clean --dry-run`.
-EOF
-    : > "$skill/references/macos.md"
-    : > "$skill/references/windows.md"
-    cp -R "$skill" "$copy"
-
-    run python3 "$audit" --skill-dir "$skill" --plugin-copy "$copy" --windows-ref refs/heads/mole-audit-missing-ref
-    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-
-    printf 'stale\n' > "$copy/references/macos.md"
-    run python3 "$audit" --skill-dir "$skill" --plugin-copy "$copy" --windows-ref refs/heads/mole-audit-missing-ref
-    [ "$status" -eq 1 ] || { echo "$output"; return 1; }
-    [[ "$output" == *"$copy/references/macos.md: differs from $skill"* ]] || { echo "$output"; return 1; }
-    [[ "$output" == *"fix with: rm -rf $copy && cp -R $skill $copy"* ]] || { echo "$output"; return 1; }
-}
-
-@test "skill command audit rejects a description DeepSeek Harness would cut off" {
-    local audit="$PROJECT_ROOT/scripts/audit_skill_commands.py"
-    local skill="$BATS_TEST_TMPDIR/skill"
-    mkdir -p "$skill/references"
-    : > "$skill/references/macos.md"
-    : > "$skill/references/windows.md"
-    local long
-    long=$(printf 'x%.0s' {1..300})
-    local body="$BATS_TEST_TMPDIR/body.md"
-    cat > "$body" <<'EOF'
-Run `mo clean --dry-run`.
-EOF
-    { printf -- '---\nname: mole\ndescription: "%s"\nwhen_to_use: "%s"\n---\n' "$long" "$long"; cat "$body"; } > "$skill/SKILL.md"
-
-    run python3 "$audit" --skill-dir "$skill" --plugin-copy "$skill" --windows-ref refs/heads/mole-audit-missing-ref
-    [ "$status" -eq 1 ] || { echo "$output"; return 1; }
-    [[ "$output" == *"join to 611 characters, over 500"* ]] || { echo "$output"; return 1; }
-
-    { printf -- '---\nname: mole\ndescription: "%s"\nwhen_to_use: "short"\n---\n' "$long"; cat "$body"; } > "$skill/SKILL.md"
-    run python3 "$audit" --skill-dir "$skill" --plugin-copy "$skill" --windows-ref refs/heads/mole-audit-missing-ref
-    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-}
-
-@test "skill command audit requires a plugin version bump after a skill change" {
-    local repo="$BATS_TEST_TMPDIR/repo"
-    local manifest="$repo/plugins/mole/.claude-plugin/plugin.json"
-    local package="$repo/plugins/mole/package.json"
-    mkdir -p "$repo/skills/mole" "$repo/plugins/mole/.claude-plugin"
-    printf 'one\n' > "$repo/skills/mole/SKILL.md"
-    printf '{\n  "version": "0.1.0"\n}\n' > "$package"
-    cp "$package" "$manifest"
-    git -C "$repo" init -q
-    commit_all() {
-        git -C "$repo" add -A
-        git -C "$repo" -c user.name=t -c user.email=t@example.invalid commit -qm "$1"
-    }
-    audit_versions() {
-        run python3 - "$PROJECT_ROOT/scripts" "$repo" <<'PYTHON'
-import sys
-from pathlib import Path
-sys.dont_write_bytecode = True
-sys.path.insert(0, sys.argv[1])
-from audit_skill_commands import version_problems
-problems = version_problems(Path(sys.argv[2]))
-print("\n".join(problems))
-sys.exit(1 if problems else 0)
-PYTHON
-    }
-
-    # Skill and version landing in one commit is a release, not drift.
-    commit_all "first"
-    audit_versions
-    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-
-    printf 'two\n' > "$repo/skills/mole/SKILL.md"
-    commit_all "skill only"
-    audit_versions
-    [ "$status" -eq 1 ] || { echo "$output"; return 1; }
-    [[ "$output" == *"without a plugin version bump"* ]] || { echo "$output"; return 1; }
-
-    # A manifest edit that leaves the version alone does not count as a bump.
-    printf '{\n  "version": "0.1.0",\n  "license": "GPL-3.0"\n}\n' > "$manifest"
-    commit_all "other manifest field"
-    audit_versions
-    [ "$status" -eq 1 ] || { echo "$output"; return 1; }
-
-    printf '{\n  "version": "0.1.1",\n  "license": "GPL-3.0"\n}\n' > "$manifest"
-    audit_versions
-    [ "$status" -eq 1 ] || { echo "$output"; return 1; }
-    [[ "$output" == *"they must match"* ]] || { echo "$output"; return 1; }
-
-    printf '{\n  "version": "0.1.1"\n}\n' > "$package"
-    commit_all "bump"
-    audit_versions
-    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-}
-
-@test "CI checks the published skill against both CLIs" {
-    run grep -F 'audit_skill_commands.py' "$PROJECT_ROOT/scripts/check.sh"
-    [ "$status" -eq 0 ]
-    run grep -F 'git fetch --no-tags --depth=1 origin windows' "$PROJECT_ROOT/.github/workflows/check.yml"
-    [ "$status" -eq 0 ]
-    run grep -E '^[[:space:]]+failures \+= version_problems\(PROJECT_ROOT\)$' "$PROJECT_ROOT/scripts/audit_skill_commands.py"
-    [ "$status" -eq 0 ]
-    # shellcheck disable=SC2016  # the literal workflow text, not an expansion here
-    run grep -F 'git fetch --no-tags --deepen=100 origin "$GITHUB_SHA"' "$PROJECT_ROOT/.github/workflows/check.yml"
-    [ "$status" -eq 0 ]
-}
-
 @test "test runner isolates module-loading temp state before sourcing core" {
     local bootstrap="$HOME/runner-bootstrap.sh"
     # Execute the complete real bootstrap; redirect only its repository path to
@@ -867,7 +543,7 @@ PYTHON
 from pathlib import Path
 import sys
 source = Path(sys.argv[1]).read_text()
-end = '\necho "==============================="\necho "Mole Test Runner"'
+end = '\necho "==============================="\necho "Vole Test Runner"'
 anchor = 'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"'
 assert source.count(end) == source.count(anchor) == 1
 prefix = source.split(end, 1)[0]
@@ -877,7 +553,7 @@ PYTHON
     run env BOOTSTRAP="$bootstrap" SOURCE_REPO="$PROJECT_ROOT" \
         FIXTURE_REPO="$BATS_TEST_TMPDIR/repo" HOME="$BATS_TEST_TMPDIR/runner-home" \
         TMPDIR="$BATS_TEST_TMPDIR/ambient-link" MOLE_RESOLVED_TMPDIR="$BATS_TEST_TMPDIR/ambient" \
-        MOLE_TEMP_REGISTRY_FILE="$BATS_TEST_TMPDIR/ambient/mole.registry.parent" /bin/bash <<'SCRIPT'
+        MOLE_TEMP_REGISTRY_FILE="$BATS_TEST_TMPDIR/ambient/vole.registry.parent" /bin/bash <<'SCRIPT'
 set -euo pipefail
 mkdir -p "$FIXTURE_REPO/scripts" "$FIXTURE_REPO/tests" "$HOME" "${TMPDIR%-link}"
 ln -s "${TMPDIR%-link}" "$TMPDIR"
@@ -892,7 +568,7 @@ test_file=$(create_temp_file)
 [[ "$TMPDIR" == "$(cd -P "$TMPDIR" && pwd -P)" ]] || exit 1
 [[ "$TMPDIR" == "$TEST_SYSTEM_STUB_DIR/tmp" ]] || exit 1
 [[ "$test_file" == "$TMPDIR/"* && -f "$test_file" ]] || exit 1
-[[ "$(cat "$ambient/mole.registry.parent")" == keep ]] || exit 1
+[[ "$(cat "$ambient/vole.registry.parent")" == keep ]] || exit 1
 printf 'PASS\n'
 SCRIPT
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
@@ -976,9 +652,9 @@ incident_ledger() {
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     [[ "$output" == "risk: deletion "*$'\n'"risk: privilege "* ]] || { echo "$output"; return 1; }
 
-    run python3 "$tiers" .github/workflows/release.yml install.sh lib/manage/update.sh
+    run python3 "$tiers" Makefile .github/workflows/test.yml vole lib/manage/remove.sh
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    [[ "$output" == "risk: release "*$'\n'"risk: ci "*$'\n'"risk: install-update (install.sh and 1 more) "* ]] || { echo "$output"; return 1; }
+    [[ "$output" == "risk: release "*$'\n'"risk: ci "*$'\n'"risk: install-update ("*" and 1 more) "* ]] || { echo "$output"; return 1; }
 
     run python3 "$tiers" docs/incidents.md .claude/rules/clean.md cmd/status/view.go tests/clean_core.bats
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
@@ -1140,50 +816,4 @@ EOF
     run /bin/bash "$HOME/audit/scripts/audit.sh"
     [ "$status" -eq 1 ]
     [[ "$output" != *"all system apps covered"* ]] || return 1
-}
-
-@test "bundle audit workflow reports incomplete scans separately from confirmed drift" {
-    local workflow="$PROJECT_ROOT/.github/workflows/bundle_audit.yml"
-    local root="$HOME/workflow"
-    mkdir -p "$root/scripts" "$root/bin"
-    cd "$root"
-    awk '/^        run: \|/ {block++; active=1; next} /^      - name:/ {active=0} active && /^          / {sub(/^          /, ""); print > ("step" block)}' "$workflow"
-    grep -Fq "AUDIT_STATUS: \${{ steps.drift.outputs.status }}" "$workflow"
-    grep -Fq "steps.drift.outcome != 'success'" "$workflow"
-    sed -i.bak 's|/tmp/audit.txt|audit.txt|g' step1 step2
-    cat > scripts/audit_bundle_drift.sh <<'AUDIT'
-#!/bin/bash
-echo "report $RESULT"
-exit "$RESULT"
-AUDIT
-    printf '%s\n' '#!/bin/bash' 'echo 15.0' > bin/sw_vers
-    cat > bin/gh <<'MOCK'
-#!/bin/bash
-echo "$*" >> calls
-if [[ "$2" == list ]]; then echo "$EXISTING_NUMBER"; fi
-MOCK
-    chmod +x scripts/audit_bundle_drift.sh bin/*
-    export PATH="$root/bin:$PATH" GITHUB_OUTPUT="$root/outputs"
-    local result title
-    for result in 0 1 2; do
-        : > outputs
-        : > calls
-        run env RESULT="$result" bash -e step1
-        [ "$status" -eq "$result" ]
-        if [[ "$result" == 0 ]]; then
-            [ ! -s outputs ]
-            continue
-        fi
-        [ "$(cat outputs)" = "status=$result" ]
-        title="Bundle audit incomplete on macOS 15.0"
-        if [[ "$result" == 2 ]]; then title="Bundle drift on macOS 15.0"; fi
-        export AUDIT_STATUS="$result"
-        EXISTING_NUMBER="" bash -e step2
-        grep -Fq -- "--search $title in:title" calls
-        grep -Fq "issue create --title $title --label bundle-drift --body report $result" calls
-        : > calls
-        EXISTING_NUMBER=42 bash -e step2
-        grep -Fxq "issue comment 42 --body report $result" calls
-        ! grep -q "issue create" calls || return 1
-    done
 }

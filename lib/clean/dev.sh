@@ -447,7 +447,7 @@ conda_cache_whitelisted() {
     local root
     for root in "$@"; do
         [[ -n "$root" ]] || continue
-        if is_path_whitelisted "$root" 2> /dev/null || is_path_whitelisted "$root/.mole-cache-guard" 2> /dev/null; then
+        if is_path_whitelisted "$root" 2> /dev/null || is_path_whitelisted "$root/.vole-cache-guard" 2> /dev/null; then
             return 0
         fi
     done
@@ -2958,7 +2958,7 @@ clean_xcode_device_support() {
     # Collect version directories (each is a platform version like "17.5 (21F79)")
     local -a version_dirs=()
     local scan_file=""
-    scan_file=$(mktemp "${TMPDIR:-/tmp}/mole-device-support.XXXXXX") || {
+    scan_file=$(mktemp "${TMPDIR:-/tmp}/vole-device-support.XXXXXX") || {
         echo -e "  ${GRAY}${ICON_WARNING}${NC} ${display_name} · skipped (scan unavailable)"
         note_activity
         return 0
@@ -3410,7 +3410,7 @@ _debug_simctl_probe_stderr() {
 # the devices belong to. And udid entries are counted rather than trusting how
 # an empty array happens to be rendered.
 _simctl_orphan_runtime_rows() {
-    printf '%s\n=== MOLE RUNTIME PAYLOAD ===\n%s\n' "$1" "$2" | awk '
+    printf '%s\n=== VOLE RUNTIME PAYLOAD ===\n%s\n' "$1" "$2" | awk '
         function val(line,   v) {
             v = line
             sub(/^ *"[^"]+" *: */, "", v)
@@ -3442,7 +3442,7 @@ _simctl_orphan_runtime_rows() {
             served[rid]++
             id = ""; rid = ""; ver = ""; build = ""; size = ""; del = ""; state = ""
         }
-        /^=== MOLE RUNTIME PAYLOAD ===$/ { flush_device_group(); phase = 2; next }
+        /^=== VOLE RUNTIME PAYLOAD ===$/ { flush_device_group(); phase = 2; next }
         phase != 2 {
             if (!in_devices) { if ($0 ~ /^  "devices" *:/) in_devices = 1; next }
             if ($0 ~ /^    "/) { flush_device_group(); group = key($0); next }
@@ -3578,7 +3578,7 @@ clean_dev_mobile() {
             local simctl_probe_stderr_file=""
             local simctl_probe_stderr_target="/dev/null"
             if ensure_mole_temp_root && [[ -n "${MOLE_RESOLVED_TMPDIR:-}" ]]; then
-                simctl_probe_stderr_file=$(mktemp "$MOLE_RESOLVED_TMPDIR/mole-simctl-probe.XXXXXX" 2> /dev/null || true)
+                simctl_probe_stderr_file=$(mktemp "$MOLE_RESOLVED_TMPDIR/vole-simctl-probe.XXXXXX" 2> /dev/null || true)
             fi
             if [[ -n "$simctl_probe_stderr_file" ]]; then
                 simctl_probe_stderr_target="$simctl_probe_stderr_file"

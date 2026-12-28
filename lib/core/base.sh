@@ -200,7 +200,7 @@ readonly DS_STORE_SENTINEL="DS_STORE"
 # Format 2 splits the old combined FINDER_METADATA row into two independent
 # default-protected options: Finder metadata (AppleDouble `._*`) and .DS_Store.
 readonly WHITELIST_CLEAN_FORMAT_VERSION=2
-readonly WHITELIST_CLEAN_FORMAT_PREFIX="# mole_whitelist_format="
+readonly WHITELIST_CLEAN_FORMAT_PREFIX="# vole_whitelist_format="
 
 is_mole_whitelist_sentinel() {
     [[ "$1" == "$FINDER_METADATA_SENTINEL" || "$1" == "$DS_STORE_SENTINEL" ]]
@@ -484,19 +484,19 @@ mole_report_unreadable_whitelist() {
     case "$reason" in
         directory)
             printf 'Cannot access your %s directory: %s\n' "$label" "${file//[[:cntrl:]]/?}" >&2
-            printf '  Mole stops so nothing you protected is cleaned by mistake. Run: chmod u+rx %q\n' "$file" >&2
+            printf '  Vole stops so nothing you protected is cleaned by mistake. Run: chmod u+rx %q\n' "$file" >&2
             ;;
         invalid)
             printf 'Cannot read your %s: invalid path or broken link: %s\n' "$label" "${file//[[:cntrl:]]/?}" >&2
-            printf '  Mole stops so nothing you protected is cleaned by mistake. Restore this path or its link target before retrying.\n' >&2
+            printf '  Vole stops so nothing you protected is cleaned by mistake. Restore this path or its link target before retrying.\n' >&2
             ;;
         unknown)
             printf 'Cannot inspect your %s path: %s\n' "$label" "${file//[[:cntrl:]]/?}" >&2
-            printf '  Mole stops because absence could not be verified. Check access to this path before retrying.\n' >&2
+            printf '  Vole stops because absence could not be verified. Check access to this path before retrying.\n' >&2
             ;;
         *)
             printf 'Cannot read your %s: %s\n' "$label" "${file//[[:cntrl:]]/?}" >&2
-            printf '  Mole stops so nothing you protected is cleaned by mistake. Run: chmod u+r %q\n' "$file" >&2
+            printf '  Vole stops so nothing you protected is cleaned by mistake. Run: chmod u+r %q\n' "$file" >&2
             ;;
     esac
 }
@@ -510,7 +510,7 @@ mole_whitelist_file_state() {
     local file="$1" label="${2:-whitelist}" problem="" probe_rc=0
     if [[ ! -x /usr/bin/perl ]]; then
         printf 'Cannot inspect your %s: the system Perl runtime is unavailable.\n' "$label" >&2
-        printf '  Mole stops so nothing you protected is cleaned by mistake. Restore /usr/bin/perl before retrying.\n' >&2
+        printf '  Vole stops so nothing you protected is cleaned by mistake. Restore /usr/bin/perl before retrying.\n' >&2
         return 2
     fi
     problem=$(/usr/bin/perl -e '
@@ -572,7 +572,7 @@ load_mole_whitelist() {
     WHITELIST_PATTERNS=()
     WHITELIST_WARNINGS=()
 
-    local whitelist_file="$MOLE_USER_HOME/.config/mole/whitelist"
+    local whitelist_file="$MOLE_USER_HOME/.config/vole/whitelist"
     local whitelist_state=0
     mole_whitelist_file_state "$whitelist_file" || whitelist_state=$?
     [[ $whitelist_state -ne 2 ]] || return 1
@@ -693,11 +693,11 @@ case ":${PATH:-}:" in *:/usr/sbin:*) ;; *) PATH="${PATH:+$PATH:}/usr/sbin" ;; es
 case ":$PATH:" in *:/sbin:*) ;; *) PATH="$PATH:/sbin" ;; esac
 export PATH
 
-# Only complete generated completion lines are owned by Mole. A quoted mention
+# Only complete generated completion lines are owned by Vole. A quoted mention
 # or a mixed command may carry unrelated user settings and must remain intact.
 # Include the previous eval/source forms when normalizing or removing them.
 # shellcheck disable=SC2016 # Match literal shell substitutions in rc files.
-MOLE_COMPLETION_LINE_PATTERN='^[[:space:]]*(# Mole shell completion|if output="\$\((mole|mo) completion (bash|zsh) 2>/dev/null\)"; then eval "\$output"; fi|eval "\$\((mole|mo) completion (bash|zsh)\)"|source <\((mole|mo) completion (bash|zsh)\)|set -l output \((mole|mo) completion fish 2>/dev/null\); and echo "\$output" \| source|(mole|mo) completion fish \| source)[[:space:]]*$'
+MOLE_COMPLETION_LINE_PATTERN='^[[:space:]]*(# Vole shell completion|if output="\$\(vole completion (bash|zsh) 2>/dev/null\)"; then eval "\$output"; fi|eval "\$\(vole completion (bash|zsh)\)"|source <\(vole completion (bash|zsh)\)|set -l output \(vole completion fish 2>/dev/null\); and echo "\$output" \| source|vole completion fish \| source)[[:space:]]*$'
 
 # Print the final file a symlink chain points at. Renaming a rewritten rc file
 # over this target keeps every link in a dotfile chain; renaming over the first
@@ -1543,7 +1543,7 @@ probe_temp_root() {
 
     [[ -d "$path" ]] || return 1
 
-    probe=$(mktemp "$path/mole.probe.XXXXXX" 2> /dev/null) || return 1
+    probe=$(mktemp "$path/vole.probe.XXXXXX" 2> /dev/null) || return 1
     rm -f "$probe" 2> /dev/null || true
 
     printf '%s\n' "$path"
@@ -1562,15 +1562,15 @@ prune_stale_mole_temp_files() {
     [[ -n "$root" && -d "$root" && ! -L "$root" ]] || return 0
 
     if is_root_user; then
-        [[ "$root" == "/private/var/root/.cache/mole/tmp" ]] || return 0
+        [[ "$root" == "/private/var/root/.cache/vole/tmp" ]] || return 0
     else
         invoking_home=$(get_invoking_home)
         [[ -n "$invoking_home" ]] || return 0
-        [[ "$root" == "${invoking_home%/}/.cache/mole/tmp" ]] || return 0
+        [[ "$root" == "${invoking_home%/}/.cache/vole/tmp" ]] || return 0
     fi
 
     find "$root" -mindepth 1 -maxdepth 1 \( -type f -o -type l \) \
-        -mmin "+$max_age_minutes" -exec rm -f -- {} + 2> /dev/null || true # SAFE: dedicated Mole temp root only
+        -mmin "+$max_age_minutes" -exec rm -f -- {} + 2> /dev/null || true # SAFE: dedicated Vole temp root only
 
     # Spinner control directories contain only flat control files. Remove
     # their contents without recursive deletion, then rmdir the now-empty
@@ -1578,14 +1578,14 @@ prune_stale_mole_temp_files() {
     local stale_dir
     while IFS= read -r -d '' stale_dir; do
         case "$stale_dir" in
-            "$root"/.mole-spinner.*) ;;
+            "$root"/.vole-spinner.*) ;;
             *) continue ;;
         esac
         [[ -d "$stale_dir" && ! -L "$stale_dir" && -O "$stale_dir" ]] || continue
         find "$stale_dir" -mindepth 1 -maxdepth 1 \( -type f -o -type l \) \
             -exec rm -f -- {} + 2> /dev/null || true # SAFE: validated spinner control dir only
         rmdir "$stale_dir" 2> /dev/null || true
-    done < <(find "$root" -mindepth 1 -maxdepth 1 -type d -name '.mole-spinner.*' \
+    done < <(find "$root" -mindepth 1 -maxdepth 1 -type d -name '.vole-spinner.*' \
         -mmin "+$max_age_minutes" -print0 2> /dev/null)
 }
 
@@ -1624,8 +1624,8 @@ prune_stale_mole_tmpdir_leftovers() {
 
     # Check an owned non-/tmp stamp before running getconf/ps/id on every CLI start.
     if [[ "$root" != /tmp && "$root" != /private/tmp ]] &&
-        [[ -O "$root/mole.prune-stamp" ]] &&
-        _mole_prune_stamp_is_fresh "$root/mole.prune-stamp" "$max_age_minutes"; then
+        [[ -O "$root/vole.prune-stamp" ]] &&
+        _mole_prune_stamp_is_fresh "$root/vole.prune-stamp" "$max_age_minutes"; then
         return 0
     fi
 
@@ -1660,7 +1660,7 @@ prune_stale_mole_tmpdir_leftovers() {
         # mo command before its first line, four listings per run before this.
         # A stamp from the future (the clock was set back) is expired, not
         # fresh, so the age must be 0 <= age < window.
-        local stamp="mole.prune-stamp"
+        local stamp="vole.prune-stamp"
         if _mole_prune_stamp_is_fresh "$stamp" "$max_age_minutes"; then
             exit 0
         fi
@@ -1673,7 +1673,7 @@ prune_stale_mole_tmpdir_leftovers() {
         # stamp. The tag and "./" anchor every match, so a name holding a
         # newline cannot turn its tail into an untagged candidate.
         local listing
-        listing=$("$FIND_BSD" . -mindepth 1 -maxdepth 1 -name 'mole.*' -user "$uid" \( \
+        listing=$("$FIND_BSD" . -mindepth 1 -maxdepth 1 -name 'vole.*' -user "$uid" \( \
             \( -type f -links 1 -mmin "+$max_age_minutes" -exec printf 'O%s\n' {} + \) -o \
             \( -type f -exec printf 'A%s\n' {} + \) -o \
             \( -type d -empty -mmin "+$max_age_minutes" -exec printf 'D%s\n' {} + \) \
@@ -1681,13 +1681,13 @@ prune_stale_mole_tmpdir_leftovers() {
 
         local old_files old_dirs registries old_registries
         old_files=$(printf '%s\n' "$listing" |
-            sed -n -E 's#^O\./(mole\.[A-Za-z0-9]{6})$#\1#p') || exit 0
+            sed -n -E 's#^O\./(vole\.[A-Za-z0-9]{6})$#\1#p') || exit 0
         old_dirs=$(printf '%s\n' "$listing" |
-            sed -n -E 's#^D\./(mole\.[A-Za-z0-9]{6})$#\1#p') || exit 0
+            sed -n -E 's#^D\./(vole\.[A-Za-z0-9]{6})$#\1#p') || exit 0
         registries=$(printf '%s\n' "$listing" |
-            sed -n -E 's#^[OA]\./mole\.registry\.([1-9][0-9]*)$#\1#p') || exit 0
+            sed -n -E 's#^[OA]\./vole\.registry\.([1-9][0-9]*)$#\1#p') || exit 0
         old_registries=$(printf '%s\n' "$listing" |
-            sed -n -E 's#^O\./mole\.registry\.([1-9][0-9]*)$#\1#p') || exit 0
+            sed -n -E 's#^O\./vole\.registry\.([1-9][0-9]*)$#\1#p') || exit 0
 
         local live_registries="" keep="/" registry_contents
         if [[ -n "$registries" ]]; then
@@ -1700,15 +1700,15 @@ prune_stale_mole_tmpdir_leftovers() {
         if [[ -n "$live_registries" ]]; then
             # A partial read cannot prove any old entry is unowned. Separate
             # read success from the valid case where filtering finds no names.
-            registry_contents=$(printf '%s\n' "$live_registries" | sed 's#^#mole.registry.#' |
+            registry_contents=$(printf '%s\n' "$live_registries" | sed 's#^#vole.registry.#' |
                 tr '\n' '\0' | xargs -0 cat -- 2> /dev/null) || exit 0
             keep+=$'\n'$(printf '%s\n' "$registry_contents" | sed 's#^.*/##' |
-                grep -xE 'mole\.[A-Za-z0-9]{6}' 2> /dev/null) || true
+                grep -xE 'vole\.[A-Za-z0-9]{6}' 2> /dev/null) || true
         fi
 
         if [[ -n "$old_files" ]]; then
             printf '%s\n' "$old_files" | grep -vxF -f <(printf '%s\n' "$keep") 2> /dev/null |
-                tr '\n' '\0' | xargs -0 rm -f -- 2> /dev/null || true # SAFE: unowned Mole temp names in the Darwin temp root only
+                tr '\n' '\0' | xargs -0 rm -f -- 2> /dev/null || true # SAFE: unowned Vole temp names in the Darwin temp root only
         fi
         if [[ -n "$old_dirs" ]]; then
             # rmdir refuses a folder that gained content since the scan.
@@ -1718,8 +1718,8 @@ prune_stale_mole_tmpdir_leftovers() {
         if [[ -n "$old_registries" ]]; then
             printf '%s\n' "$old_registries" |
                 grep -vxF -f <(printf '%s\n' "$live_pids") 2> /dev/null |
-                sed 's#^#mole.registry.#' | tr '\n' '\0' |
-                xargs -0 rm -f -- 2> /dev/null || true # SAFE: dead-owner Mole registries in the Darwin temp root only
+                sed 's#^#vole.registry.#' | tr '\n' '\0' |
+                xargs -0 rm -f -- 2> /dev/null || true # SAFE: dead-owner Vole registries in the Darwin temp root only
         fi
 
         [[ -L "$stamp" ]] || touch "$stamp" 2> /dev/null || true
@@ -1737,7 +1737,7 @@ initialize_mole_temp_registry_path() {
     # adopting it would make the child's exit cleanup delete the parent's live
     # temp files. `mo update` lost its downloaded installer exactly this way,
     # because install.sh runs the freshly installed `mole --version`.
-    local owned="${MOLE_RESOLVED_TMPDIR%/}/mole.registry.$$"
+    local owned="${MOLE_RESOLVED_TMPDIR%/}/vole.registry.$$"
     [[ "${MOLE_TEMP_REGISTRY_FILE:-}" == "$owned" ]] && return 0
 
     MOLE_TEMP_REGISTRY_FILE="$owned"
@@ -1748,7 +1748,7 @@ ensure_mole_temp_registry_file() {
     initialize_mole_temp_registry_path || return 1
 
     case "$MOLE_TEMP_REGISTRY_FILE" in
-        "${MOLE_RESOLVED_TMPDIR%/}"/mole.registry.*) ;;
+        "${MOLE_RESOLVED_TMPDIR%/}"/vole.registry.*) ;;
         *) return 1 ;;
     esac
 
@@ -1769,17 +1769,17 @@ ensure_mole_temp_root() {
         [[ -d "$root_home" && ! -L "$root_home" && -O "$root_home" ]] || root_home="/var/root"
         [[ -d "$root_home" && ! -L "$root_home" && -O "$root_home" ]] || return 1
 
-        local root_temp="$root_home/.cache/mole/tmp"
+        local root_temp="$root_home/.cache/vole/tmp"
         mkdir -p "$root_temp" 2> /dev/null || return 1
-        chmod 700 "$root_home/.cache" "$root_home/.cache/mole" "$root_temp" 2> /dev/null || true
+        chmod 700 "$root_home/.cache" "$root_home/.cache/vole" "$root_temp" 2> /dev/null || true
         root_temp=$(cd -P "$root_temp" 2> /dev/null && pwd) || return 1
-        [[ "$root_temp" == "$root_home/.cache/mole/tmp" && -d "$root_temp" && ! -L "$root_temp" && -O "$root_temp" ]] || return 1
+        [[ "$root_temp" == "$root_home/.cache/vole/tmp" && -d "$root_temp" && ! -L "$root_temp" && -O "$root_temp" ]] || return 1
 
         MOLE_RESOLVED_TMPDIR="$root_temp"
         export MOLE_RESOLVED_TMPDIR
         prune_stale_mole_temp_files "$MOLE_RESOLVED_TMPDIR"
         case "${MOLE_TEMP_REGISTRY_FILE:-}" in
-            "$root_temp"/mole.registry.*) ;;
+            "$root_temp"/vole.registry.*) ;;
             *) unset MOLE_TEMP_REGISTRY_FILE ;;
         esac
         initialize_mole_temp_registry_path || true
@@ -1802,7 +1802,7 @@ ensure_mole_temp_root() {
     if [[ -z "$resolved" ]]; then
         invoking_home=$(get_invoking_home)
         if [[ -n "$invoking_home" ]]; then
-            resolved=$(probe_temp_root "$invoking_home/.cache/mole/tmp" true || true)
+            resolved=$(probe_temp_root "$invoking_home/.cache/vole/tmp" true || true)
         fi
     fi
 
@@ -1825,7 +1825,7 @@ prepare_mole_tmpdir() {
 }
 
 mole_temp_path_template() {
-    local prefix="${1:-mole}"
+    local prefix="${1:-vole}"
     ensure_mole_temp_root
     printf '%s/%s.XXXXXX\n' "$MOLE_RESOLVED_TMPDIR" "$prefix"
 }
@@ -1834,7 +1834,7 @@ mole_temp_path_template() {
 create_temp_file() {
     local temp
     ensure_mole_temp_root
-    temp=$(mktemp "$MOLE_RESOLVED_TMPDIR/mole.XXXXXX") || return 1
+    temp=$(mktemp "$MOLE_RESOLVED_TMPDIR/vole.XXXXXX") || return 1
     register_temp_file "$temp"
     echo "$temp"
 }
@@ -1843,7 +1843,7 @@ create_temp_file() {
 create_temp_dir() {
     local temp
     ensure_mole_temp_root
-    temp=$(mktemp -d "$MOLE_RESOLVED_TMPDIR/mole.XXXXXX") || return 1
+    temp=$(mktemp -d "$MOLE_RESOLVED_TMPDIR/vole.XXXXXX") || return 1
     register_temp_dir "$temp"
     echo "$temp"
 }
@@ -1867,7 +1867,7 @@ register_temp_dir() {
 # Create temp file with prefix (for analyze.sh compatibility)
 # Compatible with both BSD mktemp (macOS default) and GNU mktemp (coreutils)
 mktemp_file() {
-    local prefix="${1:-mole}"
+    local prefix="${1:-vole}"
     local temp
     local error_msg
     # Add .XXXXXX suffix to work with both BSD and GNU mktemp
@@ -1909,7 +1909,7 @@ cleanup_temp_files() {
             [[ ! "$registered_path" =~ (^|/)\.\.(\/|$) ]] || continue
 
             if [[ -d "$registered_path" && ! -L "$registered_path" ]]; then
-                rm -rf "$registered_path" 2> /dev/null || true # SAFE: mktemp dir registered under resolved Mole temp root
+                rm -rf "$registered_path" 2> /dev/null || true # SAFE: mktemp dir registered under resolved Vole temp root
             else
                 rm -f "$registered_path" 2> /dev/null || true
             fi

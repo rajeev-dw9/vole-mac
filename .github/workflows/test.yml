@@ -1,15 +1,13 @@
 name: Validation
 
-# Path filters skip changes that only touch files this workflow never reads;
-# scripts/release_workflow_gate.py mirrors them and tests/release_gate_test.py
-# locks the two together, so edit both in one change.
+# Vole for macOS. This workflow is the real test of the macOS edition: the
+# fork was prepared on Linux, where the engine cannot run. Push this repository
+# to GitHub (branch `vole` or `main`), open a pull request, or start it from
+# the Actions tab (workflow_dispatch). Nothing here needs a secret.
 on:
   push:
-    branches: [main, dev]
-    paths: ['**', '!**.md', '!docs/**', '!CONTRIBUTORS.svg', '!LICENSE', '!llms.txt', '!.claude/**', '!.agents/**', '!.cursor/**', '!.github/ISSUE_TEMPLATE/**', '!.github/CODEOWNERS', '!skills/**', '!plugins/**', 'README.md', 'CONTRIBUTING.md', 'docs/incidents.md', '.claude/hooks/**', '.agents/**', '.claude/skills/*', '.claude/skills/*/SKILL.md', '.claude/skills/release-notes/**', 'skills/mole/SKILL.md', '**.sh', '**.bash', '**.bats', '**.go', '**.nix', '**.py', '**.ps1', '**/mole', '**/mo']
+    branches: [vole, main]
   pull_request:
-    branches: [main, dev]
-    paths: ['**', '!**.md', '!docs/**', '!CONTRIBUTORS.svg', '!LICENSE', '!llms.txt', '!.claude/**', '!.agents/**', '!.cursor/**', '!.github/ISSUE_TEMPLATE/**', '!.github/CODEOWNERS', '!skills/**', '!plugins/**', 'README.md', 'CONTRIBUTING.md', 'docs/incidents.md', '.claude/hooks/**', '.agents/**', '.claude/skills/*', '.claude/skills/*/SKILL.md', '.claude/skills/release-notes/**', 'skills/mole/SKILL.md', '**.sh', '**.bash', '**.bats', '**.go', '**.nix', '**.py', '**.ps1', '**/mole', '**/mo']
   workflow_dispatch:
 
 permissions:
@@ -24,20 +22,19 @@ jobs:
     name: Unit & Integration Tests (${{ matrix.shard }})
     # Pinned rather than macos-latest so the newest image is a decision, not a
     # silent migration. These shards also run the high-risk files
-    # (core_safe_functions, purge, installer) that Security Checks used to repeat.
+    # (core_safe_functions, purge, installer).
     runs-on: macos-26
     # Two machines instead of one: scripts/test.sh runs its timing-sensitive
-    # files one by one after the parallel batch, which kept the single job at
-    # about 13 minutes. The serial shard gets those files on a machine of its
-    # own, where test.sh still runs them one at a time; the parallel shard gets
-    # every other file. SERIAL must list exactly the files test.sh routes to its
-    # sequential run, which tests/scripts.bats checks.
+    # files one by one after the parallel batch. The serial shard gets those
+    # files on a machine of its own, where test.sh still runs them one at a
+    # time; the parallel shard gets every other file. SERIAL must list exactly
+    # the files test.sh routes to its sequential run, which tests/scripts.bats
+    # checks.
     #
-    # The parallel shard set the wall clock (about 13.5 minutes against the
-    # serial shard's 8.3), so it runs Bats only (MOLE_TEST_BATS_ONLY) and
-    # leaves test lint, Go tests and the install check to the serial shard,
-    # which also takes the purge files (SERIAL_SHARD_ALSO, about 330s of Bats
-    # there) in its parallel batch before the sequential files.
+    # The parallel shard runs Bats only (MOLE_TEST_BATS_ONLY) and leaves test
+    # lint, Go build/vet/test and the module-loading check to the serial shard,
+    # which also takes the purge files (SERIAL_SHARD_ALSO) in its parallel
+    # batch before the sequential files.
     strategy:
       fail-fast: false
       matrix:
@@ -96,14 +93,10 @@ jobs:
   compatibility:
     name: macOS
     # Hosted runtime coverage is macOS 15 and 26, not macOS 14: the full suite
-    # covers macOS 26, so this lane runs only the oldest hosted image. A
-    # separate macos-26 lane ran the same subset on the full suite's image and
-    # failed alone only on a flaky spinner case, while macos-15 caught real
-    # version differences (I-01, plutil on macOS 15; 2180e93d, simulator
-    # metadata). When a newer image goes GA, move the full suite to it and
-    # keep this lane on the oldest supported image. Release
-    # builds separately enforce an LC_BUILD_VERSION minimum of macOS 12 in
-    # check_release_minos.sh.
+    # covers macOS 26, so this lane runs only the oldest hosted image. When a
+    # newer image goes GA, move the full suite to it and keep this lane on the
+    # oldest supported image. The helpers job separately enforces an
+    # LC_BUILD_VERSION minimum of macOS 12 in check_release_minos.sh.
     strategy:
       matrix:
         os: [macos-15]
@@ -123,7 +116,7 @@ jobs:
       - name: Smoke load on ${{ matrix.os }}
         run: |
           echo "Testing on ${{ matrix.os }}..."
-          bash -n mole
+          bash -n vole
           source lib/core/common.sh
           echo "✓ Successfully loaded on ${{ matrix.os }}"
 
@@ -136,10 +129,7 @@ jobs:
           LC_ALL: en_US.UTF-8
         # clean_app_caches.bats is here because it is the suite that reads
         # system tool output whose format varies by macOS version, which the
-        # full run on macos-26 cannot see. tw93/Mole#1512 was reported on
-        # macOS 15, fixed, then silently regressed for eight days with CI green
-        # the whole time, because that file was not in this subset. It adds
-        # about 16s to a job that runs in 90s under a 30 minute budget.
+        # full run on macos-26 cannot see (upstream issue 1512).
         run: |
           bats tests/core_safe_functions.bats \
                tests/core_common.bats \
@@ -148,12 +138,112 @@ jobs:
                tests/cli.bats \
                tests/clean_app_caches.bats
 
+  helpers:
+    name: Go helpers and engine smoke run
+    # Builds the two Go helpers the way a package does, checks the minimum
+    # macOS they declare, then drives the engine once through its read-only and
+    # dry-run commands on a real macOS home. No command here deletes anything.
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Build both architectures and check the minimum macOS
+        run: |
+          make release-amd64 release-arm64
+          ./scripts/check_release_minos.sh
+          file bin/analyze-darwin-* bin/status-darwin-*
+
+      - name: Build helpers for this machine
+        run: |
+          make build
+          test -x bin/analyze-go
+          test -x bin/status-go
+
+      - name: Run the engine in read-only and dry-run modes
+        env:
+          # Never raise a sudo, AppleScript or launchctl prompt on the runner.
+          MOLE_TEST_NO_AUTH: "1"
+          TERM: xterm-256color
+        run: |
+          set -uo pipefail
+          export PATH="$PWD:$PATH"
+          failed=0
+          # smoke "<allowed exit codes>" <vole arguments...>
+          # Fails on an unexpected status and on any shell-level error text,
+          # which is how a broken rename shows up in a Bash program.
+          smoke() {
+            local allowed="$1" rc=0
+            shift
+            echo "::group::vole $*"
+            vole "$@" > "$RUNNER_TEMP/smoke.out" 2> "$RUNNER_TEMP/smoke.err" || rc=$?
+            cat "$RUNNER_TEMP/smoke.out"
+            cat "$RUNNER_TEMP/smoke.err" >&2
+            echo "::endgroup::"
+            if grep -Eq 'unbound variable|syntax error' "$RUNNER_TEMP/smoke.out" "$RUNNER_TEMP/smoke.err"; then
+              echo "::error::vole $* printed a shell error"
+              failed=1
+            fi
+            case " $allowed " in
+              *" $rc "*) ;;
+              *)
+                echo "::error::vole $* exited $rc (allowed: $allowed)"
+                failed=1
+                ;;
+            esac
+          }
+          json() {
+            python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$RUNNER_TEMP/smoke.out" || {
+              echo "::error::vole $* did not print valid JSON"
+              failed=1
+            }
+          }
+          smoke 0 --version
+          grep -q '^Vole version ' "$RUNNER_TEMP/smoke.out" || { echo "::error::--version does not say Vole"; failed=1; }
+          smoke 0 --help
+          smoke 0 history --json
+          json history --json
+          smoke 0 status --json
+          json status --json
+          smoke 0 analyze --json "$PWD/docs"
+          json analyze --json
+          smoke 0 uninstall --list
+          json uninstall --list
+          smoke 0 clean --dry-run
+          smoke 0 purge --dry-run
+          # Without a terminal the installer command lists what it found and
+          # exits 2; with nothing found it exits 0.
+          smoke "0 2" installer --dry-run
+          # A hosted runner can report a maintenance task as failed in preview;
+          # that is not a defect of the fork, a shell error would be.
+          smoke "0 1" optimize --dry-run
+          smoke 0 completion --dry-run
+          smoke 0 remove --dry-run
+          # Self-update is gone: the old command is an unknown command.
+          smoke 1 update
+          grep -q 'Unknown command: update' "$RUNNER_TEMP/smoke.err" || { echo "::error::vole update is not rejected as unknown"; failed=1; }
+          exit "$failed"
+
+      - name: Vole keeps its files apart from a Mole install
+        run: |
+          set -euo pipefail
+          test -d "$HOME/Library/Logs/vole"
+          for path in "$HOME/.config/mole" "$HOME/.cache/mole" "$HOME/Library/Logs/mole"; do
+            if [[ -e "$path" ]]; then
+              echo "::error::Vole created or touched a Mole path: $path"
+              exit 1
+            fi
+          done
+
   security:
     name: Security Checks
     # Linux on purpose: every step here is Python, git history or a sourced
-    # Bash function. Its Bats files used to repeat what the macOS shards
-    # already run, and that seventh macOS job pushed two jobs past the five
-    # concurrent macOS slots, queueing them about 190s per push.
+    # Bash function.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -164,8 +254,9 @@ jobs:
       - name: Check for unsafe rm usage
         run: python3 scripts/audit_destructive_sinks.py
 
-      # The only job with full history, so the ledger's commits are resolved
-      # here; check.sh in the shallow Check job only shape-checks them.
+      # The only job with full history. The ledger's commits are upstream
+      # history: they are resolved when this repository holds it and only
+      # shape-checked otherwise, which the output says.
       - name: Check the incident ledger
         run: python3 scripts/audit_incidents.py
 

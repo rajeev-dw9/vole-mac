@@ -48,7 +48,7 @@ setup_file() {
 
 teardown_file() {
 	if [[ "$HOME" == "${BATS_TEST_DIRNAME}/tmp-"* ]]; then
-		rm -rf "$HOME/.config/mole"
+		rm -rf "$HOME/.config/vole"
 		rm -rf "$HOME"
 	fi
 	if [[ -n "${ORIGINAL_HOME:-}" ]]; then
@@ -107,17 +107,17 @@ setup() {
 		printf 'FATAL: HOME is not a test temp dir: %s\n' "$HOME" >&2
 		return 1
 	fi
-	rm -rf "$HOME/.config/mole"
-	mkdir -p "$HOME/.config/mole"
+	rm -rf "$HOME/.config/vole"
+	mkdir -p "$HOME/.config/vole"
 }
 
 @test "mole --help prints command overview" {
-	run env HOME="$HOME" "$PROJECT_ROOT/mole" --help
+	run env HOME="$HOME" "$PROJECT_ROOT/vole" --help
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"mo clean"* ]] || return 1
-	[[ "$output" == *"mo optimize"* ]] || return 1
-	[[ "$output" == *"mo analyze"* ]] || return 1
-	[[ "$output" != *"mo optimise"* ]]
+	[[ "$output" == *"vole clean"* ]] || return 1
+	[[ "$output" == *"vole optimize"* ]] || return 1
+	[[ "$output" == *"vole analyze"* ]] || return 1
+	[[ "$output" != *"vole optimise"* ]]
 }
 
 @test "mole refuses a deleted cwd before loading user state (#1679)" {
@@ -127,7 +127,7 @@ setup() {
 set -euo pipefail
 cd "$VANISHED"
 rmdir "$VANISHED"
-exec "$PROJECT_ROOT/mole" clean --dry-run --debug
+exec "$PROJECT_ROOT/vole" clean --dry-run --debug
 EOF
 	[ "$status" -eq 1 ] || { echo "$output"; return 1; }
 	[[ "$output" == *"Cannot access the current directory"* ]] || return 1
@@ -143,22 +143,22 @@ EOF
 set -uo pipefail
 cd "$VANISHED"
 rmdir "$VANISHED"
-# install.sh and mo update verify a fresh install with these two probes.
-"$PROJECT_ROOT/mole" --version > "$HOME/probe-version.out" 2>&1; echo "VERSION_RC=$?"
-"$PROJECT_ROOT/mole" --help > "$HOME/probe-help.out" 2>&1; echo "HELP_RC=$?"
-"$PROJECT_ROOT/mole" clean --dry-run > /dev/null 2>&1; echo "CLEAN_RC=$?"
+# A launcher probes a copy of the engine with these two from any directory.
+"$PROJECT_ROOT/vole" --version > "$HOME/probe-version.out" 2>&1; echo "VERSION_RC=$?"
+"$PROJECT_ROOT/vole" --help > "$HOME/probe-help.out" 2>&1; echo "HELP_RC=$?"
+"$PROJECT_ROOT/vole" clean --dry-run > /dev/null 2>&1; echo "CLEAN_RC=$?"
 EOF
 	[[ "$output" == *"VERSION_RC=0"* ]] || { echo "$output"; cat "$HOME/probe-version.out"; return 1; }
 	[[ "$output" == *"HELP_RC=0"* ]] || { echo "$output"; cat "$HOME/probe-help.out"; return 1; }
 	# Every other command keeps refusing an unknown working directory.
 	[[ "$output" == *"CLEAN_RC=1"* ]] || { echo "$output"; return 1; }
-	grep -q 'Mole version' "$HOME/probe-version.out" || return 1
+	grep -q 'Vole version' "$HOME/probe-version.out" || return 1
 	! grep -q 'Cannot access the current directory' "$HOME/probe-version.out" || return 1
 }
 
 @test "mole --version reports script version" {
-	expected_version="$(grep '^VERSION=' "$PROJECT_ROOT/mole" | head -1 | sed 's/VERSION=\"\(.*\)\"/\1/')"
-	run env HOME="$HOME" "$PROJECT_ROOT/mole" --version
+	expected_version="$(grep '^VERSION=' "$PROJECT_ROOT/vole" | head -1 | sed 's/VERSION=\"\(.*\)\"/\1/')"
+	run env HOME="$HOME" "$PROJECT_ROOT/vole" --version
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"$expected_version"* ]]
 }
@@ -166,7 +166,7 @@ EOF
 @test "mole --version does not hang on slow Homebrew detection" {
 	local fake_bin
 	fake_bin="$(mktemp -d "${BATS_TEST_TMPDIR}/fake-bin.XXXXXX")"
-	ln -s "$PROJECT_ROOT/mole" "$fake_bin/mole"
+	ln -s "$PROJECT_ROOT/vole" "$fake_bin/vole"
 	cat > "$fake_bin/brew" <<'SCRIPT'
 #!/usr/bin/env bash
 sleep 3
@@ -174,71 +174,38 @@ exit 1
 SCRIPT
 	chmod +x "$fake_bin/brew"
 
-	run env HOME="$HOME" PATH="$fake_bin:$PATH" MOLE_HOMEBREW_DETECT_TIMEOUT=1 "$PROJECT_ROOT/mole" --version
+	run env HOME="$HOME" PATH="$fake_bin:$PATH" MOLE_HOMEBREW_DETECT_TIMEOUT=1 "$PROJECT_ROOT/vole" --version
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Install: Manual"* ]]
-}
-
-@test "mole --version names the commit of a Homebrew HEAD build" {
-	local prefix keg
-	prefix="$(mktemp -d "${BATS_TEST_TMPDIR}/mole-brew-head.XXXXXX")"
-	for keg in HEAD-1a2b3c4 9.9.9; do
-		mkdir -p "$prefix/Cellar/mole/$keg/libexec"
-		cp "$PROJECT_ROOT/mole" "$prefix/Cellar/mole/$keg/libexec/mole"
-		ln -s "$PROJECT_ROOT/lib" "$prefix/Cellar/mole/$keg/libexec/lib"
-		ln -s "$PROJECT_ROOT/bin" "$prefix/Cellar/mole/$keg/libexec/bin"
-	done
-	mkdir -p "$prefix/bin"
-
-	ln -s "$prefix/Cellar/mole/HEAD-1a2b3c4/libexec/mole" "$prefix/bin/mole"
-	run env HOME="$HOME" MOLE_HOMEBREW_DETECT_TIMEOUT=1 "$prefix/bin/mole" --version
-	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
-	[[ "$output" == *"Install: Homebrew (HEAD 1a2b3c4)"* ]] || { echo "$output"; return 1; }
-
-	ln -sf "$prefix/Cellar/mole/9.9.9/libexec/mole" "$prefix/bin/mole"
-	run env HOME="$HOME" MOLE_HOMEBREW_DETECT_TIMEOUT=1 "$prefix/bin/mole" --version
-	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
-	[[ "$output" == *"Install: Homebrew"$'\n'* ]] || { echo "$output"; return 1; }
+	[[ "$output" == *"Install: Manual"* ]] || return 1
+	[[ "$output" != *"Homebrew"* ]] || return 1
+	[[ "$output" != *"Channel:"* ]]
 }
 
 @test "mole invoked through a cross-directory symlink still sources lib" {
 	local link_dir
-	link_dir="$(mktemp -d "${BATS_TEST_TMPDIR}/mole-abs-link.XXXXXX")"
-	ln -s "$PROJECT_ROOT/mole" "$link_dir/mole"
-	run env HOME="$HOME" "$link_dir/mole" --help
+	link_dir="$(mktemp -d "${BATS_TEST_TMPDIR}/vole-abs-link.XXXXXX")"
+	ln -s "$PROJECT_ROOT/vole" "$link_dir/vole"
+	run env HOME="$HOME" "$link_dir/vole" --help
 	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
-	[[ "$output" == *"mo clean"* ]] || return 1
+	[[ "$output" == *"vole clean"* ]] || return 1
 }
 
 @test "mole invoked through a Homebrew-style prefix symlink still sources lib" {
 	local prefix cellar
-	prefix="$(mktemp -d "${BATS_TEST_TMPDIR}/mole-brew-prefix.XXXXXX")"
-	cellar="$prefix/Cellar/mole/9.9.9/bin"
+	prefix="$(mktemp -d "${BATS_TEST_TMPDIR}/vole-brew-prefix.XXXXXX")"
+	cellar="$prefix/Cellar/vole/9.9.9/bin"
 	mkdir -p "$prefix/bin" "$cellar"
-	cp "$PROJECT_ROOT/mole" "$cellar/mole"
-	chmod +x "$cellar/mole"
+	cp "$PROJECT_ROOT/vole" "$cellar/vole"
+	chmod +x "$cellar/vole"
 	cp -R "$PROJECT_ROOT/lib" "$prefix/bin/lib"
-	ln -s "$cellar/mole" "$prefix/bin/mole"
-	run env HOME="$HOME" "$prefix/bin/mole" --help
+	ln -s "$cellar/vole" "$prefix/bin/vole"
+	run env HOME="$HOME" "$prefix/bin/vole" --help
 	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
-	[[ "$output" == *"mo clean"* ]] || return 1
-}
-
-@test "mole --version shows nightly channel metadata" {
-	expected_version="$(grep '^VERSION=' "$PROJECT_ROOT/mole" | head -1 | sed 's/VERSION=\"\(.*\)\"/\1/')"
-	mkdir -p "$HOME/.config/mole"
-	cat > "$HOME/.config/mole/install_channel" <<'EOF'
-CHANNEL=nightly
-EOF
-
-	run env HOME="$HOME" "$PROJECT_ROOT/mole" --version
-	[ "$status" -eq 0 ]
-	[[ "$output" == *"Mole version $expected_version"* ]] || return 1
-	[[ "$output" == *"Channel: Nightly"* ]]
+	[[ "$output" == *"vole clean"* ]] || return 1
 }
 
 @test "mole unknown command returns error" {
-	run env HOME="$HOME" "$PROJECT_ROOT/mole" unknown-command
+	run env HOME="$HOME" "$PROJECT_ROOT/vole" unknown-command
 	[ "$status" -ne 0 ]
 	[[ "$output" == *"Unknown command: unknown-command"* ]]
 }
@@ -246,7 +213,7 @@ EOF
 @test "mole unknown command writes the diagnostic to stderr" {
 	local out="$BATS_TEST_TMPDIR/unknown.out"
 	local err="$BATS_TEST_TMPDIR/unknown.err"
-	run env HOME="$HOME" bash -c "'$PROJECT_ROOT/mole' unknown-command > '$out' 2> '$err'"
+	run env HOME="$HOME" bash -c "'$PROJECT_ROOT/vole' unknown-command > '$out' 2> '$err'"
 	[ "$status" -ne 0 ]
 	[ ! -s "$out" ] || { cat "$out"; return 1; }
 	grep -q "Unknown command: unknown-command" "$err" || { cat "$err"; return 1; }
@@ -259,12 +226,12 @@ EOF
 # bundled binary instead, on jobs that do not build the Go helpers.
 @test "every subcommand sends its unknown-option diagnostic to stderr" {
 	local cmd out err
-	for cmd in "update --bogus" "remove --bogus" "optimize --bogus" \
+	for cmd in "remove --bogus" "optimize --bogus" \
 		"purge --bogus" "installer --bogus" "uninstall --bogus" \
 		"uninstall --whitelist" "history --bogus"; do
 		out="$BATS_TEST_TMPDIR/opt.out"
 		err="$BATS_TEST_TMPDIR/opt.err"
-		run env HOME="$HOME" bash -c "'$PROJECT_ROOT/mole' $cmd > '$out' 2> '$err'"
+		run env HOME="$HOME" bash -c "'$PROJECT_ROOT/vole' $cmd > '$out' 2> '$err'"
 		[ "$status" -ne 0 ] || { echo "mo $cmd exited 0"; return 1; }
 		[ ! -s "$out" ] || { echo "mo $cmd wrote to stdout:"; cat "$out"; return 1; }
 		grep -qiE "unknown|not defined" "$err" || { echo "mo $cmd stderr:"; cat "$err"; return 1; }
@@ -273,8 +240,8 @@ EOF
 
 @test "every command answers --help with usage and exit 0" {
 	local cmd
-	for cmd in clean uninstall optimize purge installer history completion touchid update remove; do
-		run env HOME="$HOME" "$PROJECT_ROOT/mole" "$cmd" --help
+	for cmd in clean uninstall optimize purge installer history completion touchid remove; do
+		run env HOME="$HOME" "$PROJECT_ROOT/vole" "$cmd" --help
 		[ "$status" -eq 0 ] || return 1
 		[[ "$output" == *"Usage"* ]] || return 1
 	done
@@ -282,45 +249,45 @@ EOF
 
 @test "every command answers -h with usage and exit 0" {
 	local cmd
-	for cmd in clean uninstall optimize purge installer history completion touchid update remove; do
-		run env HOME="$HOME" "$PROJECT_ROOT/mole" "$cmd" -h
+	for cmd in clean uninstall optimize purge installer history completion touchid remove; do
+		run env HOME="$HOME" "$PROJECT_ROOT/vole" "$cmd" -h
 		[ "$status" -eq 0 ] || return 1
 		[[ "$output" == *"Usage"* ]] || return 1
 	done
 }
 
 @test "mole --help does not list check command" {
-	run env HOME="$HOME" "$PROJECT_ROOT/mole" --help
+	run env HOME="$HOME" "$PROJECT_ROOT/vole" --help
 	[ "$status" -eq 0 ]
 	[[ "$output" != *"mo check"* ]]
 }
 
 @test "mole --help documents history command" {
-	run env HOME="$HOME" "$PROJECT_ROOT/mole" --help
+	run env HOME="$HOME" "$PROJECT_ROOT/vole" --help
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"mo history"* ]]
+	[[ "$output" == *"vole history"* ]]
 }
 
 @test "mole check is not a public command" {
-	run env HOME="$HOME" "$PROJECT_ROOT/mole" check --help
+	run env HOME="$HOME" "$PROJECT_ROOT/vole" check --help
 	[ "$status" -ne 0 ]
 	[[ "$output" == *"Unknown command: check"* ]]
 }
 
 @test "mole doctor is not a public command" {
-	run env HOME="$HOME" "$PROJECT_ROOT/mole" doctor --help
+	run env HOME="$HOME" "$PROJECT_ROOT/vole" doctor --help
 	[ "$status" -ne 0 ]
 	[[ "$output" == *"Unknown command: doctor"* ]]
 }
 
 @test "mole optimize --check is not a public option" {
-	run env HOME="$HOME" "$PROJECT_ROOT/mole" optimize --check
+	run env HOME="$HOME" "$PROJECT_ROOT/vole" optimize --check
 	[ "$status" -ne 0 ]
 	[[ "$output" == *"Unknown optimize option: --check"* ]]
 }
 
 @test "optimize accepts -n as alias for --dry-run (#1841)" {
-	run env HOME="$HOME" "$PROJECT_ROOT/mole" optimize --help
+	run env HOME="$HOME" "$PROJECT_ROOT/vole" optimize --help
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"--dry-run, -n"* ]] || return 1
 
@@ -330,28 +297,25 @@ EOF
 }
 
 @test "mole uninstall --whitelist returns unsupported option error" {
-	run env HOME="$HOME" "$PROJECT_ROOT/mole" uninstall --whitelist
+	run env HOME="$HOME" "$PROJECT_ROOT/vole" uninstall --whitelist
 	[ "$status" -ne 0 ]
 	[[ "$output" == *"Unknown uninstall option: --whitelist"* ]]
 }
 
-@test "main menu controls line shows the update shortcut only when an update is available" {
+@test "main menu controls line never offers an update shortcut" {
 	# The controls line is rendered only under a tty, so test the pure builder
-	# directly. Both the negative and positive cases run so the assertion
-	# cannot pass vacuously.
-	run /bin/bash --noprofile --norc -c "MOLE_TEST_MODE=1 MOLE_SKIP_MAIN=1 HOME=\"\$(mktemp -d)\" source '$PROJECT_ROOT/mole'; _main_menu_controls_line true false"
+	# directly. Vole has no self-update, so no state may show a U shortcut; the
+	# Touch ID case is the positive control that the builder still renders.
+	run /bin/bash --noprofile --norc -c "MOLE_TEST_MODE=1 MOLE_SKIP_MAIN=1 HOME=\"\$(mktemp -d)\" source '$PROJECT_ROOT/vole'; _main_menu_controls_line true"
 	[ "$status" -eq 0 ] || return 1
+	[[ "$output" == *"Q Quit"* ]] || return 1
+	[[ "$output" != *"T TouchID"* ]] || return 1
 	[[ "$output" != *"U Update"* ]] || return 1
 
-	run /bin/bash --noprofile --norc -c "MOLE_TEST_MODE=1 MOLE_SKIP_MAIN=1 HOME=\"\$(mktemp -d)\" source '$PROJECT_ROOT/mole'; _main_menu_controls_line true true"
-	[ "$status" -eq 0 ] || return 1
-	[[ "$output" == *"U Update"* ]] || return 1
-
-	# TouchID setup and an available update both retain their shortcuts.
-	run /bin/bash --noprofile --norc -c "MOLE_TEST_MODE=1 MOLE_SKIP_MAIN=1 HOME=\"\$(mktemp -d)\" source '$PROJECT_ROOT/mole'; _main_menu_controls_line false true"
+	run /bin/bash --noprofile --norc -c "MOLE_TEST_MODE=1 MOLE_SKIP_MAIN=1 HOME=\"\$(mktemp -d)\" source '$PROJECT_ROOT/vole'; _main_menu_controls_line false"
 	[ "$status" -eq 0 ] || return 1
 	[[ "$output" == *"T TouchID"* ]] || return 1
-	[[ "$output" == *"U Update"* ]] || return 1
+	[[ "$output" != *"U Update"* ]] || return 1
 }
 
 @test "show_main_menu keeps history out of the primary menu" {
@@ -359,12 +323,10 @@ EOF
 set -euo pipefail
 HOME="$(mktemp -d)"
 export HOME MOLE_TEST_MODE=1 MOLE_SKIP_MAIN=1
-source "$PROJECT_ROOT/mole"
+source "$PROJECT_ROOT/vole"
 show_brand_banner() { printf 'banner\n'; }
 show_menu_option() { printf '%s\n' "$2"; }
 MAIN_MENU_BANNER=""
-MAIN_MENU_UPDATE_MESSAGE=""
-MAIN_MENU_SHOW_UPDATE=false
 show_main_menu 1 true
 EOF
 
@@ -374,170 +336,6 @@ EOF
 	[[ "$output" != *"history"* ]]
 }
 
-@test "show_main_menu sets the update notice off with a blank line and a green command" {
-	run /bin/bash --noprofile --norc <<'EOF'
-set -euo pipefail
-unset NO_COLOR
-HOME="$(mktemp -d)"
-export HOME MOLE_TEST_MODE=1 MOLE_SKIP_MAIN=1
-source "$PROJECT_ROOT/mole"
-[[ -n "$GREEN" && -n "$NC" ]] || exit 1
-show_menu_option() { printf '%s' "$2"; }
-line=$'\r\033[2K'
-render() {
-    MAIN_MENU_BANNER=""
-    MAIN_MENU_UPDATE_MESSAGE="$1"
-    MAIN_MENU_SHOW_UPDATE=true
-    show_main_menu 1 true
-}
-tagline="${GREEN}${MOLE_TAGLINE}${NC}"$'\n'
-
-# The real banner is used: command substitution strips its trailing blank line,
-# so the separator has to come from the notice itself.
-out="$(render 'Update 9.8.7 available, run mo update')"
-[[ "$out" == *"${tagline}${line}"$'\n'"${line}Update 9.8.7 available, run ${GREEN}mo update${NC}"$'\n'"${line}"$'\n'"${line}Clean"* ]] || { printf '%q\n' "$out"; exit 1; }
-out="$(render 'New nightly commit abc1234 available, run mo update --nightly')"
-[[ "$out" == *"${tagline}${line}"$'\n'"${line}New nightly commit abc1234 available, run ${GREEN}mo update --nightly${NC}"$'\n'"${line}"$'\n'"${line}Clean"* ]] || { printf '%q\n' "$out"; exit 1; }
-
-# Control: without a notice no extra rows appear between banner and options.
-out="$(render '')"
-[[ "$out" == *"${tagline}${line}"$'\n'"${line}Clean"* ]] || { printf '%q\n' "$out"; exit 1; }
-
-# Rendering must not rewrite the stored text: the idle refresh compares it
-# against the plain cache contents on every tick.
-MAIN_MENU_BANNER=""
-MAIN_MENU_UPDATE_MESSAGE='Update 9.8.7 available, run mo update'
-show_main_menu 1 true > /dev/null
-[[ "$MAIN_MENU_UPDATE_MESSAGE" == 'Update 9.8.7 available, run mo update' ]] || exit 1
-EOF
-
-	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
-}
-
-@test "interactive_main_menu ignores U shortcut when update notice is hidden" {
-	run /bin/bash --noprofile --norc <<'EOF'
-set -euo pipefail
-HOME="$(mktemp -d)"
-export HOME MOLE_TEST_MODE=1 MOLE_SKIP_MAIN=1
-source "$PROJECT_ROOT/mole"
-show_brand_banner() { :; }
-show_main_menu() { :; }
-hide_cursor() { :; }
-show_cursor() { :; }
-clear() { :; }
-update_mole() { echo "UPDATE_CALLED"; }
-state_file="$HOME/read_key_state"
-read_key() {
-    if [[ ! -f "$state_file" ]]; then
-        : > "$state_file"
-        echo "UPDATE"
-    else
-        echo "QUIT"
-    fi
-}
-interactive_main_menu
-EOF
-
-	[ "$status" -eq 0 ]
-	[[ "$output" != *"UPDATE_CALLED"* ]]
-}
-
-@test "read_update_message_cache ignores notices older than current script" {
-	run /bin/bash --noprofile --norc <<'EOF'
-set -euo pipefail
-HOME="$(mktemp -d)"
-export HOME MOLE_TEST_MODE=1 MOLE_SKIP_MAIN=1
-mkdir -p "$HOME/.cache/mole"
-msg_cache="$HOME/.cache/mole/update_message"
-printf 'Update 1.43.0 available, run mo update\n' > "$msg_cache"
-touch -t 200001010000 "$msg_cache"
-source "$PROJECT_ROOT/mole"
-message="$(read_update_message_cache "$msg_cache")"
-[[ -z "$message" ]] || exit 1
-[[ -s "$msg_cache" ]] || exit 1
-EOF
-
-	[ "$status" -eq 0 ]
-}
-
-@test "interactive_main_menu accepts U shortcut when update notice is visible" {
-	run /bin/bash --noprofile --norc <<'EOF'
-set -euo pipefail
-HOME="$(mktemp -d)"
-export HOME MOLE_TEST_MODE=1 MOLE_SKIP_MAIN=1
-mkdir -p "$HOME/.cache/mole"
-printf 'update available\n' > "$HOME/.cache/mole/update_message"
-source "$PROJECT_ROOT/mole"
-show_brand_banner() { :; }
-show_main_menu() { :; }
-hide_cursor() { :; }
-show_cursor() { :; }
-clear() { :; }
-update_mole() { echo "UPDATE_CALLED"; }
-read_key() { echo "UPDATE"; }
-interactive_main_menu
-EOF
-
-	[ "$status" -eq 0 ]
-	[[ "$output" == *"UPDATE_CALLED"* ]]
-}
-
-@test "interactive_main_menu U shortcut runs the update the notice offers" {
-	# The nightly notice tells the user to run `mo update --nightly`. A plain
-	# update_mole on a nightly install switches it to stable, so U has to ask for
-	# the nightly update. Everything else keeps the plain update: a stable
-	# notice, a nightly notice another copy left in the shared cache for a stable
-	# install, and a Homebrew install, which has no nightly update to run.
-	run /bin/bash --noprofile --norc <<'EOF'
-set -euo pipefail
-HOME="$(mktemp -d)"
-export HOME MOLE_TEST_MODE=1 MOLE_SKIP_MAIN=1
-export MOLE_CONFIG_DIR="$HOME/config"
-mkdir -p "$HOME/.cache/mole" "$MOLE_CONFIG_DIR"
-msg_cache="$HOME/.cache/mole/update_message"
-receipt="$MOLE_CONFIG_DIR/install_channel"
-nightly_notice='New nightly commit bbbbbbb available, run mo update --nightly'
-source "$PROJECT_ROOT/mole"
-show_brand_banner() { :; }
-show_main_menu() { :; }
-hide_cursor() { :; }
-show_cursor() { :; }
-clear() { :; }
-update_mole() { echo "UPDATE_CALLED:$*"; }
-read_key() { echo "UPDATE"; }
-press_u() {
-    printf '%s\n' "$2" > "$msg_cache"
-    printf 'CHANNEL=%s\n' "$1" > "$receipt"
-    ( interactive_main_menu )
-}
-is_homebrew_install() { return 1; }
-press_u nightly "$nightly_notice"
-press_u nightly 'Update 9.8.7 available, run mo update'
-press_u stable "$nightly_notice"
-# No receipt of its own: the default one belongs to another install.
-mkdir -p "$HOME/.config/mole"
-printf 'CHANNEL=nightly\n' > "$HOME/.config/mole/install_channel"
-printf '%s\n' "$nightly_notice" > "$msg_cache"
-rm -f "$receipt"
-( interactive_main_menu )
-is_homebrew_install() { return 0; }
-press_u nightly "$nightly_notice"
-EOF
-
-	[ "$status" -eq 0 ] || {
-		echo "$output"
-		return 1
-	}
-	local expected=("UPDATE_CALLED:false true" "UPDATE_CALLED:" "UPDATE_CALLED:" "UPDATE_CALLED:" "UPDATE_CALLED:")
-	local i
-	for i in 0 1 2 3 4; do
-		[[ "${lines[$i]}" == "${expected[$i]}" ]] || {
-			echo "case $i: $output"
-			return 1
-		}
-	done
-}
-
 @test "interactive_main_menu quits on EOF but keeps running through idle ticks" {
 	# The body runs from a file: Bash 3.2 misreads a script fed on stdin once a
 	# function returns from inside a loop here, replaying the tail of a comment.
@@ -545,7 +343,7 @@ EOF
 set -euo pipefail
 HOME="$(mktemp -d)"
 export HOME PROJECT_ROOT MOLE_TEST_MODE=1 MOLE_SKIP_MAIN=1
-script='source "$PROJECT_ROOT/mole"; show_main_menu() { :; }; hide_cursor() { :; }; show_cursor() { :; }; drain_pending_input() { :; }; interactive_main_menu'
+script='source "$PROJECT_ROOT/vole"; show_main_menu() { :; }; hide_cursor() { :; }; show_cursor() { :; }; drain_pending_input() { :; }; interactive_main_menu'
 
 # Wait up to eight seconds for the background menu; a menu that is still alive
 # is killed and reported so a spinning loop cannot hang the suite.
@@ -586,9 +384,9 @@ EOF
 set -euo pipefail
 HOME="$(mktemp -d)"
 export HOME MOLE_TEST_MODE=1 MOLE_SKIP_MAIN=1
-source "$PROJECT_ROOT/mole"
+source "$PROJECT_ROOT/vole"
 
-fake_root="$HOME/fake-mole"
+fake_root="$HOME/fake-vole"
 mkdir -p "$fake_root/bin"
 cat > "$fake_root/bin/uninstall.sh" <<'SCRIPT'
 #!/usr/bin/env bash
@@ -621,13 +419,13 @@ EOF
 }
 
 @test "touchid status reports current configuration" {
-	run env HOME="$HOME" "$PROJECT_ROOT/mole" touchid status
+	run env HOME="$HOME" "$PROJECT_ROOT/vole" touchid status
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Touch ID"* ]]
 }
 
 @test "mo optimize command is recognized" {
-	run /bin/bash -c "grep -Eq '\"optimi[sz]e\"[[:space:]]*\\|[[:space:]]*\"optimi[sz]e\"' '$PROJECT_ROOT/mole'"
+	run /bin/bash -c "grep -Eq '\"optimi[sz]e\"[[:space:]]*\\|[[:space:]]*\"optimi[sz]e\"' '$PROJECT_ROOT/vole'"
 	[ "$status" -eq 0 ]
 }
 
@@ -642,34 +440,34 @@ EOF
 }
 
 @test "mo clean --debug creates debug log file" {
-	mkdir -p "$HOME/.config/mole"
-	run env HOME="$HOME" TERM="xterm-256color" MOLE_TEST_MODE=1 MO_DEBUG=1 "$PROJECT_ROOT/mole" clean --dry-run
+	mkdir -p "$HOME/.config/vole"
+	run env HOME="$HOME" TERM="xterm-256color" MOLE_TEST_MODE=1 MO_DEBUG=1 "$PROJECT_ROOT/vole" clean --dry-run
 	[ "$status" -eq 0 ]
 	MOLE_OUTPUT="$output"
 
-	DEBUG_LOG="$HOME/Library/Logs/mole/mole_debug_session.log"
+	DEBUG_LOG="$HOME/Library/Logs/vole/vole_debug_session.log"
 	[ -f "$DEBUG_LOG" ]
 
-	run grep "Mole Debug Session" "$DEBUG_LOG"
+	run grep "Vole Debug Session" "$DEBUG_LOG"
 	[ "$status" -eq 0 ]
 
 	[[ "$MOLE_OUTPUT" =~ "Debug session log saved to" ]]
 }
 
 @test "mo clean without debug does not show debug log path" {
-	mkdir -p "$HOME/.config/mole"
-	run env HOME="$HOME" TERM="xterm-256color" MOLE_TEST_MODE=1 MO_DEBUG=0 "$PROJECT_ROOT/mole" clean --dry-run
+	mkdir -p "$HOME/.config/vole"
+	run env HOME="$HOME" TERM="xterm-256color" MOLE_TEST_MODE=1 MO_DEBUG=0 "$PROJECT_ROOT/vole" clean --dry-run
 	[ "$status" -eq 0 ]
 
 	[[ "$output" != *"Debug session log saved to"* ]]
 }
 
 @test "mo clean --debug logs system info" {
-	mkdir -p "$HOME/.config/mole"
-	run env HOME="$HOME" TERM="xterm-256color" MOLE_TEST_MODE=1 MO_DEBUG=1 "$PROJECT_ROOT/mole" clean --dry-run
+	mkdir -p "$HOME/.config/vole"
+	run env HOME="$HOME" TERM="xterm-256color" MOLE_TEST_MODE=1 MO_DEBUG=1 "$PROJECT_ROOT/vole" clean --dry-run
 	[ "$status" -eq 0 ]
 
-	DEBUG_LOG="$HOME/Library/Logs/mole/mole_debug_session.log"
+	DEBUG_LOG="$HOME/Library/Logs/vole/vole_debug_session.log"
 
 	run grep "User:" "$DEBUG_LOG"
 	[ "$status" -eq 0 ]
@@ -679,16 +477,16 @@ EOF
 }
 
 @test "mo clean --help includes external volume option" {
-	run env HOME="$HOME" "$PROJECT_ROOT/mole" clean --help
+	run env HOME="$HOME" "$PROJECT_ROOT/vole" clean --help
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"--external PATH"* ]] || return 1
 	[[ "$output" == *"already-uninstalled apps"* ]]
 }
 
 @test "mo uninstall --help directs leftover-only cleanup to clean" {
-	run env HOME="$HOME" "$PROJECT_ROOT/mole" uninstall --help
+	run env HOME="$HOME" "$PROJECT_ROOT/vole" uninstall --help
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"already gone, use mo clean"* ]]
+	[[ "$output" == *"already gone, use vole clean"* ]]
 }
 
 @test "mo clean --external accepts canonicalized custom root" {
@@ -707,7 +505,7 @@ EOF
 	chmod +x "$mock_bin/diskutil"
 
 	run env HOME="$HOME" PATH="$mock_bin:$PATH" MOLE_EXTERNAL_VOLUMES_ROOT="$link_root" \
-		MOLE_TEST_NO_AUTH=1 "$PROJECT_ROOT/mole" clean --external "$link_root/USB" --dry-run
+		MOLE_TEST_NO_AUTH=1 "$PROJECT_ROOT/vole" clean --external "$link_root/USB" --dry-run
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Clean External Volume"* ]] || return 1
 	[[ "$output" == *"External volume cleanup"* ]]
@@ -744,7 +542,7 @@ EOF
 	run env PATH="$fake_bin:$PATH" MOLE_TEST_MODE=1 MOLE_PAM_SUDO_FILE="$pam_file" "$PROJECT_ROOT/bin/touchid.sh" enable
 	[ "$status" -eq 0 ]
 	grep -q "pam_tid.so" "$pam_file"
-	[[ -f "${pam_file}.mole-backup" ]]
+	[[ -f "${pam_file}.vole-backup" ]]
 }
 
 @test "disable_touchid removes pam_tid line" {
@@ -1108,7 +906,7 @@ SCRIPT
 	cat >"$pam_file" <<'EOF'
 auth       sufficient     pam_opendirectory.so
 EOF
-	rm -f "$HOME/Library/Logs/mole/operations.log"
+	rm -f "$HOME/Library/Logs/vole/operations.log"
 
 	fake_bin="$HOME/fake-bin-logged"
 	create_fake_utils "$fake_bin"
@@ -1118,7 +916,7 @@ EOF
 	run env HOME="$HOME" PATH="$fake_bin:$PATH" MOLE_TEST_MODE=1 MOLE_PAM_SUDO_FILE="$pam_file" "$PROJECT_ROOT/bin/touchid.sh" disable
 	[ "$status" -eq 0 ]
 
-	run cat "$HOME/Library/Logs/mole/operations.log"
+	run cat "$HOME/Library/Logs/vole/operations.log"
 	[[ "$output" == *"[touchid] REBUILT $pam_file (touchid enabled)"* ]] || return 1
 	[[ "$output" == *"[touchid] REBUILT $pam_file (touchid disabled)"* ]] || return 1
 }
@@ -1311,8 +1109,8 @@ for line in lines:
 @test "mole fast-dispatches analyze --json without sourcing common.sh" {
 	local fake_root="$HOME/fast-dispatch-root"
 	mkdir -p "$fake_root/bin" "$fake_root/lib/core"
-	cp "$PROJECT_ROOT/mole" "$fake_root/mole"
-	chmod +x "$fake_root/mole"
+	cp "$PROJECT_ROOT/vole" "$fake_root/vole"
+	chmod +x "$fake_root/vole"
 	cat > "$fake_root/lib/core/common.sh" << 'EOF'
 echo "ERROR: common.sh should not be sourced for analyze --json" >&2
 exit 99
@@ -1323,7 +1121,7 @@ printf 'FAST:%s\n' "$*"
 EOF
 	chmod +x "$fake_root/bin/analyze-go"
 
-	run "$fake_root/mole" analyze --json /tmp /var
+	run "$fake_root/vole" analyze --json /tmp /var
 	[ "$status" -eq 0 ]
 	[[ "$output" == "FAST:--json /tmp /var" ]]
 }
@@ -1331,8 +1129,8 @@ EOF
 @test "mole fast-dispatch appends /usr/sbin and /sbin to PATH without duplicating" {
 	local fake_root="$HOME/fast-dispatch-path-root"
 	mkdir -p "$fake_root/bin" "$fake_root/lib/core"
-	cp "$PROJECT_ROOT/mole" "$fake_root/mole"
-	chmod +x "$fake_root/mole"
+	cp "$PROJECT_ROOT/vole" "$fake_root/vole"
+	chmod +x "$fake_root/vole"
 	cat > "$fake_root/lib/core/common.sh" << 'EOF'
 echo "ERROR: common.sh should not be sourced during early dispatch" >&2
 exit 99
@@ -1347,21 +1145,21 @@ printf 'BIN=analyze PATH=%s ARGS=%s\n' "$PATH" "$*"
 EOF
 	chmod +x "$fake_root/bin/status-go" "$fake_root/bin/analyze-go"
 
-	run env HOME="$HOME" PATH="/usr/bin:/bin" "$fake_root/mole" status --json
+	run env HOME="$HOME" PATH="/usr/bin:/bin" "$fake_root/vole" status --json
 	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
 	[[ "$output" == "BIN=status PATH=/usr/bin:/bin:/usr/sbin:/sbin ARGS=--json" ]] || { echo "$output"; return 1; }
 
-	run env HOME="$HOME" PATH="/usr/bin:/bin" "$fake_root/mole" analyze --json /tmp
+	run env HOME="$HOME" PATH="/usr/bin:/bin" "$fake_root/vole" analyze --json /tmp
 	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
 	[[ "$output" == "BIN=analyze PATH=/usr/bin:/bin:/usr/sbin:/sbin ARGS=--json /tmp" ]] || { echo "$output"; return 1; }
 
 	# Existing entries stay in order without duplicating /usr/sbin or /sbin.
-	run env HOME="$HOME" PATH="/custom/bin:/usr/sbin:/usr/bin:/sbin:/bin" "$fake_root/mole" status --json
+	run env HOME="$HOME" PATH="/custom/bin:/usr/sbin:/usr/bin:/sbin:/bin" "$fake_root/vole" status --json
 	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
 	[[ "$output" == "BIN=status PATH=/custom/bin:/usr/sbin:/usr/bin:/sbin:/bin ARGS=--json" ]] || { echo "$output"; return 1; }
 
 	# Prefix-similar entries must not suppress appending /usr/sbin or /sbin.
-	run env HOME="$HOME" PATH="/usr/sbin/custom:/sbin/custom:/usr/bin:/bin" "$fake_root/mole" status --json
+	run env HOME="$HOME" PATH="/usr/sbin/custom:/sbin/custom:/usr/bin:/bin" "$fake_root/vole" status --json
 	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
 	[[ "$output" == "BIN=status PATH=/usr/sbin/custom:/sbin/custom:/usr/bin:/bin:/usr/sbin:/sbin ARGS=--json" ]] || { echo "$output"; return 1; }
 }
@@ -1369,8 +1167,8 @@ EOF
 @test "mole preserves --debug and flag names passed after --" {
 	local fake_root="$HOME/double-dash-root"
 	mkdir -p "$fake_root/bin" "$fake_root/lib/core"
-	cp "$PROJECT_ROOT/mole" "$fake_root/mole"
-	chmod +x "$fake_root/mole"
+	cp "$PROJECT_ROOT/vole" "$fake_root/vole"
+	chmod +x "$fake_root/vole"
 	cat > "$fake_root/lib/core/common.sh" << 'EOF'
 echo "ERROR: common.sh should not be sourced for analyze" >&2
 exit 99
@@ -1381,19 +1179,19 @@ printf 'DEBUG=%s ARGS=%s\n' "${MO_DEBUG:-0}" "$*"
 EOF
 	chmod +x "$fake_root/bin/analyze-go"
 
-	run env HOME="$HOME" "$fake_root/mole" analyze -- --debug ordinary
+	run env HOME="$HOME" "$fake_root/vole" analyze -- --debug ordinary
 	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
 	[[ "$output" == "DEBUG=0 ARGS=-- --debug ordinary" ]] || { echo "$output"; return 1; }
 
-	run env HOME="$HOME" "$fake_root/mole" analyze --json -- --debug ordinary
+	run env HOME="$HOME" "$fake_root/vole" analyze --json -- --debug ordinary
 	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
 	[[ "$output" == "DEBUG=0 ARGS=--json -- --debug ordinary" ]] || { echo "$output"; return 1; }
 
-	run env HOME="$HOME" "$fake_root/mole" analyze --debug -- --debug
+	run env HOME="$HOME" "$fake_root/vole" analyze --debug -- --debug
 	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
 	[[ "$output" == "DEBUG=1 ARGS=-- --debug" ]] || { echo "$output"; return 1; }
 
-	run env HOME="$HOME" "$fake_root/mole" analyze -- --json
+	run env HOME="$HOME" "$fake_root/vole" analyze -- --json
 	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
 	[[ "$output" == "DEBUG=0 ARGS=-- --json" ]] || { echo "$output"; return 1; }
 
@@ -1403,7 +1201,7 @@ source "$1"
 mole_collect_cli_args clean -- --debug
 printf '%s|%s\n' "$MOLE_CLI_DEBUG" "${MOLE_CLI_ARGS[*]}"
 EOF
-	run env HOME="$HOME" MOLE_TEST_MODE=1 MOLE_SKIP_MAIN=1 bash "$HOME/collect_args_check.sh" "$PROJECT_ROOT/mole"
+	run env HOME="$HOME" MOLE_TEST_MODE=1 MOLE_SKIP_MAIN=1 bash "$HOME/collect_args_check.sh" "$PROJECT_ROOT/vole"
 	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
 	[[ "$output" == "false|clean -- --debug" ]] || { echo "$output"; return 1; }
 }
@@ -1556,7 +1354,7 @@ PY
 }
 
 @test "user CLI entrypoints refuse root before loading shared user state" {
-    for entry in mole bin/clean.sh bin/optimize.sh bin/purge.sh bin/uninstall.sh bin/installer.sh bin/touchid.sh bin/completion.sh; do
+    for entry in vole bin/clean.sh bin/optimize.sh bin/purge.sh bin/uninstall.sh bin/installer.sh bin/touchid.sh bin/completion.sh; do
         # Only the EUID guard. Stopping at the first SCRIPT_DIR= assignment
         # would pull the mole symlink walker into a bash -c prefix, where
         # BASH_SOURCE is not a real file.
@@ -1569,7 +1367,7 @@ PY
         # so the test never requests root or runs a maintenance command.
         run /bin/bash -c "${prefix//\$EUID/0}"
         [ "$status" -eq 1 ] || return 1
-        [[ "$output" == *"Run Mole without sudo"* ]] || return 1
+        [[ "$output" == *"Run Vole without sudo"* ]] || return 1
         run /bin/bash -c "${prefix//\$EUID/501}"
         [ "$status" -eq 0 ] || return 1
     done
@@ -1593,28 +1391,55 @@ PY
 	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
 }
 
-@test "mole --version recognizes only a same-prefix Homebrew opt alias" {
-	local prefix="$BATS_TEST_TMPDIR/brew prefix" keg root
-	mkdir -p "$prefix/opt" "$prefix/other/opt"
-	for keg in 9.9.9 HEAD-1a2b3c4; do
-		root="$prefix/Cellar/mole/$keg"
-		mkdir -p "$root/bin" "$root/libexec"
-		cp "$PROJECT_ROOT/mole" "$root/libexec/mole"
-		ln -s "$PROJECT_ROOT/lib" "$root/libexec/lib"
-		ln -s "$PROJECT_ROOT/bin" "$root/libexec/bin"
-		ln -s ../libexec/mole "$root/bin/mole"
-		ln -sfn "../Cellar/mole/$keg" "$prefix/opt/mole"
-		run "$prefix/opt/mole/bin/mole" --version
-		[ "$status" -eq 0 ] || { echo "$output"; return 1; }
-		if [[ "$keg" == HEAD-* ]]; then
-			[[ "$output" == *"Install: Homebrew (HEAD 1a2b3c4)"* ]] || return 1
-		else
-			[[ "$output" == *"Install: Homebrew"$'\n'* ]] || return 1
-		fi
+
+@test "vole update is not a command and nothing in the router offers it" {
+	local out="$BATS_TEST_TMPDIR/update.out"
+	local err="$BATS_TEST_TMPDIR/update.err"
+	local args
+	for args in "update" "update --force" "update --nightly" "update --help"; do
+		run env HOME="$HOME" bash -c "'$PROJECT_ROOT/vole' $args > '$out' 2> '$err'"
+		[ "$status" -eq 1 ] || { echo "vole $args exited $status"; return 1; }
+		[ ! -s "$out" ] || { cat "$out"; return 1; }
+		grep -q "Unknown command: update" "$err" || { cat "$err"; return 1; }
 	done
 
-	ln -s "$root" "$prefix/other/opt/mole"
-	run "$prefix/other/opt/mole/bin/mole" --version
+	run env HOME="$HOME" "$PROJECT_ROOT/vole" --help
+	[ "$status" -eq 0 ] || return 1
+	[[ "$output" == *"vole remove"* ]] || return 1
+	[[ "$output" != *"vole update"* ]] || return 1
+	[[ "$output" != *"nightly"* ]]
+}
+
+@test "runtime code holds no self-update, no upstream release URL and no installer download" {
+	local hits
+	hits=$(grep -rnE 'raw\.githubusercontent\.com|api\.github\.com|github\.com/tw93|mole\.fit|brew (upgrade|install|link)[[:space:]]+(mole|vole)|check_for_updates|update_mole|install_channel' \
+		"$PROJECT_ROOT/vole" "$PROJECT_ROOT/bin" "$PROJECT_ROOT/lib" "$PROJECT_ROOT/cmd/analyze" "$PROJECT_ROOT/cmd/status" \
+		--include='vole' --include='*.sh' --include='*.go' |
+		grep -v '"github.com/tw93/mole/' |
+		grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|//)' || true)
+	[ -z "$hits" ] || { echo "$hits"; return 1; }
+	[ ! -e "$PROJECT_ROOT/install.sh" ] || return 1
+	[ ! -e "$PROJECT_ROOT/lib/manage/update.sh" ] || return 1
+	# Positive control: the same scan does see the router it claims to cover.
+	grep -q 'run_mole_command' "$PROJECT_ROOT/vole" "$PROJECT_ROOT/lib/manage/launch.sh"
+}
+
+@test "vole --version reports an app bundle install from inside a bundle layout" {
+	local bundle="$BATS_TEST_TMPDIR/Vole Test.app/Contents/Resources/engine"
+	mkdir -p "$bundle"
+	cp "$PROJECT_ROOT/vole" "$bundle/vole"
+	chmod +x "$bundle/vole"
+	ln -s "$PROJECT_ROOT/lib" "$bundle/lib"
+	ln -s "$PROJECT_ROOT/bin" "$bundle/bin"
+	run env HOME="$HOME" "$bundle/vole" --version
 	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
-	[[ "$output" == *"Install: Manual"* ]] || return 1
+	[[ "$output" == *"Install: App bundle"* ]] || { echo "$output"; return 1; }
+
+	# Through a command-line link, as the packaged app would install one.
+	local link_dir="$BATS_TEST_TMPDIR/link-bin"
+	mkdir -p "$link_dir"
+	ln -s "$bundle/vole" "$link_dir/vole"
+	run env HOME="$HOME" "$link_dir/vole" --version
+	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
+	[[ "$output" == *"Install: App bundle"* ]] || { echo "$output"; return 1; }
 }
